@@ -4,6 +4,7 @@ import { sampleProject } from '../../../src/domain/projects/sampleProject';
 import { minioMirrorService } from '../../../src/services/mirror/minioMirrorService';
 import type { MirrorManifest } from '../../../src/services/mirror/minioMirrorFiles';
 import type { MinioMirrorConfig } from '../../../src/services/mirror/minioMirrorService';
+import { minioObjectUtils } from '../../../src/services/mirror/minioObjectUtils';
 import type {
   ProjectRepository,
   VersionHistoryEntry,
@@ -129,6 +130,33 @@ function createProjectWithLargeMirrorAsset(): ProjectDocument {
   return project;
 }
 
+function createProjectWithLargeAssetUrl(objectUrl: string, title: string): ProjectDocument {
+  const project = createProjectWithLargeMirrorAsset();
+  project.name = 'Deck';
+  project.assets['large-asset'] = { ...project.assets['large-asset']!, objectUrl };
+  project.pages[0]!.name = title;
+  return project;
+}
+
+function createInMemoryBucketFetch(blobBytes: Map<string, Uint8Array<ArrayBuffer>>) {
+  const objects = new Map<string, string>();
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = getRequestUrl(input);
+    const bytes = blobBytes.get(url);
+    if (bytes) return new Response(bytes, { status: 200 });
+    const key = new URL(url).pathname;
+    if (init?.method === 'PUT') {
+      objects.set(key, await (init.body as Blob).text());
+      return new Response('', { status: 200 });
+    }
+    if (init?.method === 'GET') {
+      const body = objects.get(key);
+      return body === undefined ? new Response('', { status: 404 }) : new Response(body);
+    }
+    return new Response('', { status: 404 });
+  });
+}
+
 describe('minioMirrorService.createMirrorFiles', () => {
   it('reuses cached local object files and immutable history versions', async () => {
     const project = createProjectWithLargeMirrorAsset();
@@ -165,6 +193,71 @@ describe('minioMirrorService.createMirrorFiles', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(cache.versionFiles.size).toBe(1);
+  });
+
+  it('does not re-hash unchanged asset bytes when the saved project re-mints blob URLs', async () => {
+    const largeBytes = new Uint8Array(512 * 1024).fill(7);
+    const blobBytes = new Map([
+      ['blob:https://localstudio.test/first-read', largeBytes],
+      ['blob:https://localstudio.test/second-read', largeBytes],
+    ]);
+    const fetchMock = createInMemoryBucketFetch(blobBytes);
+    const cache = { objectFiles: new Map(), versionFiles: new Map() };
+    const repository = new VersionedRepository([], sampleProject.createSampleProject());
+    const hashSpy = vi.spyOn(minioObjectUtils, 'sha256Hex');
+
+    try {
+      const firstFiles = await minioMirrorService.createMirrorFiles(
+        createProjectWithLargeAssetUrl('blob:https://localstudio.test/first-read', 'One'),
+        repository,
+        config,
+        { fetch: fetchMock, cache },
+      );
+      const secondFiles = await minioMirrorService.createMirrorFiles(
+        createProjectWithLargeAssetUrl('blob:https://localstudio.test/second-read', 'Two'),
+        repository,
+        config,
+        { fetch: fetchMock, cache },
+      );
+
+      const fullAssetHashes = hashSpy.mock.calls.filter(
+        ([blob]) => blob.size === largeBytes.byteLength,
+      );
+      expect(fullAssetHashes).toHaveLength(1);
+      const assetChecksum = (files: typeof firstFiles) =>
+        (files.find((file) => file.path.startsWith('assets/')) as { checksum?: string })
+          ?.checksum;
+      expect(assetChecksum(secondFiles)).toBe(assetChecksum(firstFiles));
+      expect(cache.objectFiles.size).toBe(1);
+    } finally {
+      hashSpy.mockRestore();
+    }
+  });
+
+  it('re-hashes an asset path when its bytes change behind a new blob URL', async () => {
+    const blobBytes = new Map([
+      ['blob:https://localstudio.test/original', new Uint8Array(512 * 1024).fill(1)],
+      ['blob:https://localstudio.test/replaced', new Uint8Array(512 * 1024).fill(2)],
+    ]);
+    const fetchMock = createInMemoryBucketFetch(blobBytes);
+    const cache = { objectFiles: new Map(), versionFiles: new Map() };
+    const repository = new VersionedRepository([], sampleProject.createSampleProject());
+    const getAssetChecksum = async (objectUrl: string) => {
+      const files = await minioMirrorService.createMirrorFiles(
+        createProjectWithLargeAssetUrl(objectUrl, 'Same'),
+        repository,
+        config,
+        { fetch: fetchMock, cache },
+      );
+      return (files.find((file) => file.path.startsWith('assets/')) as { checksum?: string })
+        ?.checksum;
+    };
+
+    const originalChecksum = await getAssetChecksum('blob:https://localstudio.test/original');
+    const replacedChecksum = await getAssetChecksum('blob:https://localstudio.test/replaced');
+
+    expect(replacedChecksum).toBeDefined();
+    expect(replacedChecksum).not.toBe(originalChecksum);
   });
 
   it('creates a complete portable project mirror payload', async () => {
@@ -1289,6 +1382,55 @@ describe('minioMirrorService.MinioMirrorService', () => {
     expect(
       deleteUrls.some((url) => url.endsWith('/mirrors/Client%20Launch/localstudio-mirror.json')),
     ).toBe(true);
+  });
+
+  it('re-uploads only the edited project files when the saved project re-mints asset URLs', async () => {
+    const largeBytes = new Uint8Array(512 * 1024).fill(7);
+    const fetchMock = createInMemoryBucketFetch(
+      new Map([
+        ['blob:https://localstudio.test/first-read', largeBytes],
+        ['blob:https://localstudio.test/second-read', largeBytes],
+      ]),
+    );
+    const service = new minioMirrorService.MinioMirrorService({ fetch: fetchMock });
+    const repository = new VersionedRepository([], sampleProject.createSampleProject());
+
+    await service.syncProject(
+      createProjectWithLargeAssetUrl('blob:https://localstudio.test/first-read', 'Title'),
+      repository,
+      config,
+    );
+    fetchMock.mockClear();
+    const progressTotals: number[] = [];
+    await service.syncProject(
+      createProjectWithLargeAssetUrl('blob:https://localstudio.test/second-read', 'Titlf'),
+      repository,
+      config,
+      { onProgress: (progress) => progressTotals.push(progress.total) },
+    );
+
+    const putPaths = fetchMock.mock.calls
+      .filter(([, init]) => init?.method === 'PUT')
+      .map(([input]) => new URL(getRequestUrl(input)).pathname.split('/').slice(-1)[0]);
+    expect(putPaths.sort()).toEqual(['localstudio-mirror.json', 'project.json']);
+    expect(Math.max(...progressTotals)).toBeLessThan(largeBytes.byteLength);
+  });
+
+  it('bypasses the browser HTTP cache for signed requests so manifests are never stale', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response('', { status: 200 })),
+    );
+    const project = sampleProject.createSampleProject();
+    fetchMock.mockImplementationOnce(() => Promise.resolve(new Response('', { status: 404 })));
+
+    await new minioMirrorService.MinioMirrorService({ fetch: fetchMock }).syncProject(
+      project,
+      new VersionedRepository([], project),
+      config,
+    );
+
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(0);
+    expect(fetchMock.mock.calls.every(([, init]) => init?.cache === 'no-store')).toBe(true);
   });
 
   it('stores mirrored objects under the readable project name prefix', async () => {

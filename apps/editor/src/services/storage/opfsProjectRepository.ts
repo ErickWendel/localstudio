@@ -224,6 +224,7 @@ export class OpfsProjectRepository implements ProjectRepository {
   private sourceDirectoryForNextSave: FileSystemDirectoryHandle | null = null;
   private saveQueue: Promise<void> = Promise.resolve();
   private readonly storage: BrowserKeyValueStorage | undefined;
+  private readonly remoteAssetBlobCache = assetFileUtils.createRemoteAssetBlobCache();
 
   constructor(private readonly options: OpfsProjectRepositoryOptions = {}) {
     this.storage = options.storage ?? browserStorage.getBrowserLocalStorage();
@@ -673,6 +674,7 @@ export class OpfsProjectRepository implements ProjectRepository {
                 asset.objectUrl,
                 asset.mimeType,
                 this.options.fetch ?? getDefaultFetch(),
+                this.remoteAssetBlobCache,
               )
             : undefined;
         if (objectUrl) {

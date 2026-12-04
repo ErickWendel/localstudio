@@ -90,19 +90,77 @@ function objectUrlToBlobIfReadable(
   return requestFetch(objectUrl).then((response) => response.blob());
 }
 
+const REMOTE_ASSET_CACHE_MAX_ENTRIES = 256;
+
+/**
+ * Remembers downloaded remote asset bytes by URL. The saved project is re-read
+ * (and re-hydrated) before every mirror sync, so without this each edit would
+ * download every still-remote image again. Failed downloads are not cached.
+ */
+export interface RemoteAssetBlobCache {
+  load(
+    objectUrl: string,
+    download: () => Promise<Blob | undefined>,
+  ): Promise<Blob | undefined>;
+}
+
+function createRemoteAssetBlobCache(
+  maxEntries = REMOTE_ASSET_CACHE_MAX_ENTRIES,
+): RemoteAssetBlobCache {
+  const entries = new Map<string, Promise<Blob | undefined>>();
+  return {
+    load(objectUrl, download) {
+      const cached = entries.get(objectUrl);
+      if (cached) {
+        entries.delete(objectUrl);
+        entries.set(objectUrl, cached);
+        return cached;
+      }
+      const pending = download().then(
+        (blob) => {
+          if (!blob) entries.delete(objectUrl);
+          return blob;
+        },
+        () => {
+          entries.delete(objectUrl);
+          return undefined;
+        },
+      );
+      entries.set(objectUrl, pending);
+      while (entries.size > maxEntries) {
+        const oldestUrl = entries.keys().next().value;
+        if (oldestUrl === undefined) break;
+        entries.delete(oldestUrl);
+      }
+      return pending;
+    },
+  };
+}
+
+async function downloadRemoteAssetBlob(
+  objectUrl: string,
+  mimeType: string,
+  requestFetch: typeof fetch,
+) {
+  const signal = remoteFetchSignal();
+  const response = await requestFetch(objectUrl, signal ? { signal } : undefined);
+  if (!response.ok) return undefined;
+  const blob = await response.blob();
+  return blob.type ? blob : new Blob([blob], { type: mimeType });
+}
+
 async function remoteObjectUrlToLocalObjectUrl(
   objectUrl: string | undefined,
   mimeType: string,
   requestFetch: typeof fetch | undefined,
+  cache?: RemoteAssetBlobCache,
 ) {
   if (!isSafeRemoteUrl(objectUrl) || !requestFetch) return undefined;
   try {
-    const signal = remoteFetchSignal();
-    const response = await requestFetch(objectUrl, signal ? { signal } : undefined);
-    if (!response.ok) return undefined;
-    const blob = await response.blob();
-    const typedBlob = blob.type ? blob : new Blob([blob], { type: mimeType });
-    return URL.createObjectURL(typedBlob);
+    const download = () => downloadRemoteAssetBlob(objectUrl, mimeType, requestFetch);
+    const blob = cache ? await cache.load(objectUrl, download) : await download();
+    // Mint a fresh URL per hydration: callers revoke the URLs of snapshots they release.
+    return blob ? URL.createObjectURL(blob) : undefined;
   } catch {
     return undefined;
   }
@@ -119,4 +177,5 @@ export const assetFileUtils = {
   objectUrlToBlob,
   objectUrlToBlobIfReadable,
   remoteObjectUrlToLocalObjectUrl,
+  createRemoteAssetBlobCache,
 };

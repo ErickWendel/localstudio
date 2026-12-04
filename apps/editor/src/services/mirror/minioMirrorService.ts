@@ -562,6 +562,9 @@ class MinioMirrorService implements MirrorService<MinioMirrorConfig> {
         contentType,
       ),
       method,
+      // Manifests are rewritten in place; a heuristically cached copy would make
+      // the diff (and remote imports) work from stale checksums.
+      cache: 'no-store',
     };
     if (body) init.body = body;
     return this.requestFetch(url, init);

@@ -238,6 +238,7 @@ export class BrowserFileSystemProjectRepository implements ProjectRepository {
   private sourceDirectoryForNextSave: FileSystemDirectoryHandle | null = null;
   private saveQueue: Promise<void> = Promise.resolve();
   private readonly recentProjectStore: RecentProjectHandleStore;
+  private readonly remoteAssetBlobCache = assetFileUtils.createRemoteAssetBlobCache();
 
   constructor(private readonly options: FileSystemProjectRepositoryOptions = {}) {
     this.recentProjectStore = options.recentProjectStore ?? new BrowserRecentProjectHandleStore();
@@ -743,6 +744,7 @@ export class BrowserFileSystemProjectRepository implements ProjectRepository {
                 asset.objectUrl,
                 asset.mimeType,
                 this.options.fetch ?? getDefaultFetch(),
+                this.remoteAssetBlobCache,
               )
             : undefined;
         if (objectUrl) {

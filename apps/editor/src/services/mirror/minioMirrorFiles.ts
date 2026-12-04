@@ -26,12 +26,20 @@ export interface MirrorManifest {
   publicBaseUrl?: string;
 }
 
+export interface MirrorObjectFileCacheEntry {
+  objectUrl: string;
+  fingerprint: string;
+  entry: MirrorFile & MirrorManifestFile;
+}
+
 export interface MirrorFileCache {
-  objectFiles: Map<string, MirrorFile & MirrorManifestFile>;
+  /** One entry per mirror path, so re-minted blob URLs replace instead of accumulate. */
+  objectFiles: Map<string, MirrorObjectFileCacheEntry>;
   versionFiles: Map<string, MirrorFile & MirrorManifestFile>;
 }
 
 const MIRROR_MANIFEST_FILE_NAME = 'localstudio-mirror.json';
+const FINGERPRINT_SAMPLE_BYTES = 64 * 1024;
 const PROJECT_FILE_NAME = 'project.json';
 
 function getTranscriptFileName(recordingId: string, recording: TranscriptRecording) {
@@ -94,6 +102,25 @@ async function createFileEntry(path: string, blob: Blob): Promise<MirrorFile & M
   };
 }
 
+/**
+ * Cheap identity for a blob we already hashed under the same mirror path.
+ * The saved project is re-read before every sync, which mints new blob URLs for
+ * unchanged files; sampling size + head/middle/tail avoids re-hashing whole
+ * images and videos for every edit. Small files are fingerprinted in full.
+ */
+async function createBlobFingerprint(blob: Blob) {
+  if (blob.size <= FINGERPRINT_SAMPLE_BYTES * 3) {
+    return `${blob.size}:${await minioObjectUtils.sha256Hex(blob)}`;
+  }
+  const middle = Math.floor((blob.size - FINGERPRINT_SAMPLE_BYTES) / 2);
+  const sample = new Blob([
+    blob.slice(0, FINGERPRINT_SAMPLE_BYTES),
+    blob.slice(middle, middle + FINGERPRINT_SAMPLE_BYTES),
+    blob.slice(blob.size - FINGERPRINT_SAMPLE_BYTES),
+  ]);
+  return `${blob.size}:${blob.type}:${await minioObjectUtils.sha256Hex(sample)}`;
+}
+
 async function createMirrorFiles(
   project: ProjectDocument,
   repository: ProjectRepository,
@@ -113,9 +140,8 @@ async function createMirrorFiles(
 
   async function createObjectFileEntry(path: string, objectUrl: string | undefined) {
     if (!objectUrl) return undefined;
-    const cacheKey = `${path}\n${objectUrl}`;
-    const cachedEntry = options.cache?.objectFiles.get(cacheKey);
-    if (cachedEntry) return cachedEntry;
+    const cached = options.cache?.objectFiles.get(path);
+    if (cached?.objectUrl === objectUrl) return cached.entry;
     let blob: Blob | undefined;
     try {
       blob = await objectUrlToBlob({ objectUrl }, requestFetch);
@@ -123,8 +149,12 @@ async function createMirrorFiles(
       return undefined;
     }
     if (!blob) return undefined;
-    const entry = await createFileEntry(path, blob);
-    options.cache?.objectFiles.set(cacheKey, entry);
+    const fingerprint = await createBlobFingerprint(blob);
+    const entry =
+      cached?.fingerprint === fingerprint
+        ? { ...cached.entry, blob }
+        : await createFileEntry(path, blob);
+    options.cache?.objectFiles.set(path, { objectUrl, fingerprint, entry });
     return entry;
   }
 
