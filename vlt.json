@@ -8,6 +8,7 @@
   },
   "workspaces": ["apps/*", "packages/*"],
   "modifiers": {
+    "#cross-spawn": "^7.1.2",
     "#es-module-lexer": "^3.0.4",
     "#image-size": "^2.0.4"
   }

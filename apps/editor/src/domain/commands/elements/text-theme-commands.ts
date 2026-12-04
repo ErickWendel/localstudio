@@ -1,4 +1,5 @@
 import type { PresentationTheme, ProjectDocument } from '../../documents/model';
+import { textParagraphRetext } from '../../documents/textParagraphRetext';
 import { projectMutationUtils } from '../shared/projectMutationUtils';
 import type { EditorCommand } from '../shared/types';
 
@@ -28,7 +29,9 @@ class TranslateTextElementsCommand implements EditorCommand {
       if (patch.text === element.text && patch.fontSize === undefined) continue;
 
       nextElements[elementId] = {
-        ...element,
+        ...(patch.text === element.text
+          ? element
+          : textParagraphRetext.replaceTextContent(element, patch.text)),
         ...patch,
       };
       didChange = true;
