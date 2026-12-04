@@ -1,4 +1,5 @@
 import type { DesignElement, ProjectDocument } from '../../domain/documents/model';
+import { textParagraphRetext } from '../../domain/documents/textParagraphRetext';
 import type {
   DeckCapabilityProgressReporter,
   DeckLocalizationCapabilityOptions,
@@ -206,9 +207,7 @@ function createCapability(options: DeckLocalizationCapabilityOptions) {
             });
           }
           if (translated !== element.text) {
-            const { paragraphs, ...elementWithoutParagraphs } = element;
-            void paragraphs;
-            nextElements[elementId] = { ...elementWithoutParagraphs, text: translated };
+            nextElements[elementId] = textParagraphRetext.replaceTextContent(element, translated);
             slideChanged = true;
           }
           translatedTextElements += 1;

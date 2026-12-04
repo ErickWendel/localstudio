@@ -201,7 +201,7 @@ describe('deckLocalizationCapability', () => {
     );
   });
 
-  it('removes stale imported rich-text runs when translating an element', async () => {
+  it('rewrites stale imported rich-text runs when translating an element', async () => {
     const harness = createHarness({ translate: (text) => Promise.resolve(`PT: ${text}`) });
     const project = harness.getProject();
     const visibleTitle = project.elements['visible-title'];
@@ -255,9 +255,9 @@ describe('deckLocalizationCapability', () => {
 
     const translatedTitle = harness.getProject().elements['visible-title'];
     expect(translatedTitle).toMatchObject({ text: 'PT: Hello' });
-    expect(
-      translatedTitle?.type === 'text' ? translatedTitle.paragraphs : undefined,
-    ).toBeUndefined();
+    const paragraphs = translatedTitle?.type === 'text' ? translatedTitle.paragraphs : undefined;
+    expect(paragraphs?.map((paragraph) => paragraph.text)).toEqual(['PT: Hello']);
+    expect(paragraphs?.[0]?.runs?.map((run) => run.text)).toEqual(['PT: Hello']);
   });
 
   it('reports field failures and marks a description stale after a partial visual translation', async () => {

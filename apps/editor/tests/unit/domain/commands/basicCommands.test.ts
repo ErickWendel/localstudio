@@ -855,6 +855,68 @@ describe('editor commands', () => {
     });
   });
 
+  it('rewrites imported paragraph runs when translating so stale text is not rendered', () => {
+    const base = sampleProject.createSampleProject();
+    const title = base.elements['text-title']!;
+    if (title.type !== 'text') throw new Error('Expected text title.');
+    const run = {
+      fill: '#37FD76',
+      fontFamily: 'Orbitron',
+      fontSize: 96,
+      fontStyle: 'normal' as const,
+      fontWeight: 700,
+    };
+    const paragraph = {
+      ...run,
+      align: 'center' as const,
+      indent: 0,
+      lineHeight: 1.05,
+      marginLeft: 0,
+      spaceAfter: 0,
+      spaceBefore: 0,
+    };
+    const project = {
+      ...base,
+      elements: {
+        ...base.elements,
+        'text-title': {
+          ...title,
+          text: 'What if…\nWe could',
+          colorRanges: [{ start: 0, end: 4, fill: '#FF0000' }],
+          paragraphs: [
+            { ...paragraph, text: 'What if…', runs: [{ ...run, text: 'What if…' }] },
+            {
+              ...paragraph,
+              text: 'We could',
+              runs: [
+                { ...run, text: 'We ' },
+                { ...run, fill: '#FFFFFF', text: 'could' },
+              ],
+            },
+          ],
+        },
+        'text-subtitle': {
+          ...base.elements['text-subtitle']!,
+          paragraphs: [{ ...paragraph, text: 'Old', runs: [{ ...run, text: 'Old' }] }],
+        } as typeof title,
+      },
+    };
+
+    const next = new basicCommands.TranslateTextElementsCommand({
+      'text-title': 'E se…\nPudéssemos',
+      'text-subtitle': 'Linha um\nLinha dois',
+    }).execute(project);
+
+    const translatedTitle = next.elements['text-title'];
+    if (translatedTitle?.type !== 'text') throw new Error('Expected text title.');
+    expect(translatedTitle.text).toBe('E se…\nPudéssemos');
+    expect(translatedTitle.colorRanges).toBeUndefined();
+    expect(translatedTitle.paragraphs?.map((item) => item.text)).toEqual(['E se…', 'Pudéssemos']);
+    expect(translatedTitle.paragraphs?.[0]?.runs).toEqual([{ ...run, text: 'E se…' }]);
+    expect(translatedTitle.paragraphs?.[1]?.runs).toEqual([{ ...run, text: 'Pudéssemos' }]);
+    expect(next.elements['text-subtitle']).not.toHaveProperty('paragraphs');
+  });
+
   it('translates speaker notes immutably', () => {
     const project = {
       ...sampleProject.createSampleProject(),
