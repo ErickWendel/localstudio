@@ -8,8 +8,7 @@
     },
     "registry": "https://registry.npmjs.org/",
     "registries": {
-      "npm": "https://registry.npmjs.org/",
-      "main": "https://registry.vlt.io/erickwendel/main/"
+      "npm": "https://registry.npmjs.org/"
     }
   },
   "nodes": {
