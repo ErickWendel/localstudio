@@ -201,4 +201,42 @@ describe('BrowserLocalFontMirrorService', () => {
     await expect(service.getTestFontFiles()).resolves.toHaveLength(2);
   });
 
+  it('shares without fonts instead of hanging when folder permission never answers', async () => {
+    localFontMirrorPreferences.write({ enabled: true, folderLabel: 'Fonts' });
+    const requestPermission = vi.fn(() => Promise.resolve('granted' as PermissionState));
+    const service = new BrowserLocalFontMirrorService({
+      fontDirectoryHandle: {
+        ...createDirectoryHandle([createFontFile('AcmeSans-Bold.woff2')]),
+        queryPermission: () => new Promise<PermissionState>(() => undefined),
+        requestPermission,
+      } as unknown as FileSystemDirectoryHandle,
+      permissionTimeoutMs: 10,
+    });
+
+    const result = await service.importProjectFonts(createProject());
+
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(result.addedFonts).toEqual([]);
+    expect(result.unresolvedFamilies).toEqual(['Acme Sans']);
+    expect(result.warnings).toMatchObject([{ code: 'local-font-folder-missing' }]);
+  });
+
+  it('does not prompt for folder permission while preparing a share', async () => {
+    localFontMirrorPreferences.write({ enabled: true, folderLabel: 'Fonts' });
+    const requestPermission = vi.fn(() => new Promise<PermissionState>(() => undefined));
+    const service = new BrowserLocalFontMirrorService({
+      fontDirectoryHandle: {
+        ...createDirectoryHandle([createFontFile('AcmeSans-Bold.woff2')]),
+        queryPermission: () => Promise.resolve('prompt' as PermissionState),
+        requestPermission,
+      } as unknown as FileSystemDirectoryHandle,
+    });
+
+    const result = await service.importProjectFonts(createProject());
+
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(result.addedFonts).toEqual([]);
+    expect(result.warnings).toMatchObject([{ code: 'local-font-folder-missing' }]);
+  });
+
 });

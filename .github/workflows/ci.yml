@@ -490,6 +490,11 @@ jobs:
           path: coverage-report
           if-no-files-found: error
 
+  # Advisories are published against packages that are already locked, so a strict
+  # gate here would turn every open PR (and main's deploy) red overnight without any
+  # code change. Malware, confusion, critical and high always block. Medium and low
+  # block only PRs that change dependencies; elsewhere they are warnings, and the
+  # scheduled security-audit workflow enforces every severity daily.
   security:
     name: Supply-chain security audit
     needs: dependencies
@@ -500,6 +505,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -536,8 +543,6 @@ jobs:
             :confused --view=human --expect-results=0
             :severity(critical) --view=human --expect-results=0
             :severity(high) --view=human --expect-results=0
-            :severity(medium) --view=human --expect-results=0
-            :severity(low) --view=human --expect-results=0
 
       - name: Show packages that broke a policy
         if: failure()
@@ -549,8 +554,38 @@ jobs:
             :confused --view=human
             :severity(critical) --view=human
             :severity(high) --view=human
-            :severity(medium) --view=human
-            :severity(low) --view=human
+
+      - name: Detect dependency changes
+        id: dependency-changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          changed=false
+          if [ "$EVENT_NAME" = "pull_request" ] && ! git diff --quiet "origin/$BASE_REF...HEAD" -- \
+            vlt-lock.json vlt.json package.json 'apps/*/package.json' 'packages/*/package.json'; then
+            changed=true
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "Dependency manifests changed: $changed"
+
+      - name: Check medium and low advisories
+        env:
+          STRICT: ${{ steps.dependency-changes.outputs.changed }}
+        run: |
+          query=':severity(medium), :severity(low)'
+          count="$(vlt query "$query" --view=json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).length))')"
+          if [ "$count" = "0" ]; then
+            echo "No medium or low advisories."
+            exit 0
+          fi
+          vlt query "$query" --view=human
+          message="$count dependency edge(s) hit medium/low advisories. Fix with an upgrade or a vlt.json modifier (see CONTRIBUTING.md)."
+          if [ "$STRICT" = "true" ]; then
+            echo "::error title=Dependency advisories::$message This PR changes dependencies, so it must resolve them."
+            exit 1
+          fi
+          echo "::warning title=Dependency advisories::$message Not blocking: this change does not touch dependencies."
 
       - name: Report other supply-chain signals (non-blocking)
         uses: vltpkg/policies@8c931ca98445eed29d42847ab84da13e968c2b09 # v2.0.2
