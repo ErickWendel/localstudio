@@ -1,3 +1,5 @@
+import { canvasTextMeasurer } from '../../../services/browser/canvasTextMeasurer';
+import { slideIntentRelayout } from '../../../services/generative-ui/slideIntentRelayout';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { localStudioAnalyticsConfig } from '@localstudio/analytics-config/config';
 import type { AppServices } from '../../../app/composition';
@@ -2617,9 +2619,18 @@ export function useEditorViewModel(services: AppServices) {
     );
   }
 
+  // Intent-backed slides follow the theme, so restyle them in the same undo step.
+  function withIntentRelayout(previous: ProjectDocument, next: ProjectDocument) {
+    if (next === previous) return next;
+    return slideIntentRelayout.relayoutProject(next, canvasTextMeasurer.create()).project;
+  }
+
   function applyTheme(themeId: string) {
     commitProject((currentProject) =>
-      new basicCommands.ApplyThemeCommand(themeId).execute(currentProject),
+      withIntentRelayout(
+        currentProject,
+        new basicCommands.ApplyThemeCommand(themeId).execute(currentProject),
+      ),
     );
   }
 
@@ -2627,7 +2638,10 @@ export function useEditorViewModel(services: AppServices) {
     const theme = projectRef.current.themes?.[themeId];
     if (!theme) return;
     commitProject((currentProject) =>
-      new basicCommands.EditThemeCommand(theme).execute(currentProject),
+      withIntentRelayout(
+        currentProject,
+        new basicCommands.EditThemeCommand(theme).execute(currentProject),
+      ),
     );
   }
 

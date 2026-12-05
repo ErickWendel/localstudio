@@ -1,4 +1,5 @@
 import type { ProjectDocument } from '../../domain/documents/model';
+import type { TextMeasurer } from '../../domain/generative-ui/slideIntentModel';
 import type { TranslatorService } from '../contracts/interfaces';
 import {
   deckDescriptionCapability,
@@ -29,6 +30,7 @@ export interface DeckLocalizationCapabilityOptions {
   getSlideRevision(project: ProjectDocument, pageId: string): string;
   descriptionGenerator?: LocalSlideDescriptionGenerator | undefined;
   now?: (() => string) | undefined;
+  textMeasurer?: TextMeasurer | undefined;
 }
 
 function createCapability(options: DeckLocalizationCapabilityOptions) {

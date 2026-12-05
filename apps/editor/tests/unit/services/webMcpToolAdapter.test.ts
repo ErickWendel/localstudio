@@ -2,6 +2,8 @@ import { authoringAutomationController } from '../../../src/services/automation/
 import type { AuthoringAutomationDelegate } from '../../../src/services/automation/authoringAutomationController';
 import { WebMcpToolAdapter, type WebMcpTool } from '../../../src/services/webmcp/webMcpToolAdapter';
 
+const anyOf = (value: unknown): unknown => expect.any(value);
+
 const expectedToolNames = [
   'create_presentation',
   'get_presentation_state',
@@ -9,6 +11,9 @@ const expectedToolNames = [
   'translate_deck_and_notes',
   'generate_deck_detailed_description',
   'list_authoring_catalog',
+  'compose_slides',
+  'edit_slides',
+  'set_theme',
   'upsert_slide_content',
   'generate_image',
   'get_slide_preview',
@@ -53,7 +58,7 @@ describe('WebMcpToolAdapter', () => {
 
     const tools = registerTools.mock.calls[0]?.[0] ?? [];
     expect(tools.map((tool) => tool.name)).toEqual(expectedToolNames);
-    expect(tools).toHaveLength(14);
+    expect(tools).toHaveLength(17);
     expect(tools.every((tool) => Boolean(tool.title))).toBe(true);
     expect(tools.every((tool) => tool.annotations?.untrustedContentHint)).toBe(true);
     expect(tools.find((tool) => tool.name === 'generate_image')?.description).toContain(
@@ -79,7 +84,7 @@ describe('WebMcpToolAdapter', () => {
     });
 
     expect(() => createAdapter().register({ registerTool })).not.toThrow();
-    expect(registerTool).toHaveBeenCalledTimes(14);
+    expect(registerTool).toHaveBeenCalledTimes(17);
   });
 
   it('unregisters spec runtimes through the registration abort signal', () => {
@@ -90,7 +95,7 @@ describe('WebMcpToolAdapter', () => {
     });
     const unregister = createAdapter().register({ registerTool });
 
-    expect(signals).toHaveLength(14);
+    expect(signals).toHaveLength(17);
     expect(signals.every((signal) => !signal.aborted)).toBe(true);
     unregister();
     expect(signals.every((signal) => signal.aborted)).toBe(true);
@@ -110,7 +115,7 @@ describe('WebMcpToolAdapter', () => {
       Promise.reject(new DOMException('Tools permission denied', 'NotAllowedError')),
     );
     createAdapter().register({ registerTool: denied });
-    await vi.waitFor(() => expect(consoleError).toHaveBeenCalledTimes(14));
+    await vi.waitFor(() => expect(consoleError).toHaveBeenCalledTimes(17));
     consoleError.mockRestore();
   });
 
@@ -226,5 +231,97 @@ describe('WebMcpToolAdapter', () => {
       ok: false,
       message: 'input.elements[0] must match exactly one supported input shape.',
     });
+  });
+
+  it('routes intent tools, replays compose idempotently, and serves layout catalogs', async () => {
+    const composeSlides = vi.fn(() =>
+      Promise.resolve({ slides: [{ slideNumber: 1, slideId: 'page-1' }] }),
+    );
+    const editSlides = vi.fn(() => Promise.resolve({ slides: [] }));
+    const setTheme = vi.fn(() => Promise.resolve({ themeId: 'theme-x', slidesRelaidOut: 0 }));
+    const getPresentationState = vi.fn(() => ({ slides: [] }));
+    const tools = createAdapter(
+      createDelegate({ composeSlides, editSlides, setTheme, getPresentationState }),
+    ).createTools();
+    const run = async (name: string, input: Record<string, unknown>) =>
+      tools.find((tool) => tool.name === name)?.execute(input);
+    const compose = { requestId: 'r1', slides: [{ layout: 'title', slots: { title: 'Hi' } }] };
+
+    await expect(run('compose_slides', compose)).resolves.toEqual({
+      ok: true,
+      data: { slides: [{ slideNumber: 1, slideId: 'page-1' }], idempotentReplay: false },
+    });
+    await expect(run('compose_slides', compose)).resolves.toMatchObject({
+      data: { idempotentReplay: true },
+    });
+    expect(composeSlides).toHaveBeenCalledTimes(1);
+    await expect(
+      run('compose_slides', {
+        requestId: 'r1',
+        slides: [{ layout: 'title', slots: { title: 'Other' } }],
+      }),
+    ).resolves.toMatchObject({ ok: false, errorCode: 'request_id_conflict' });
+    await expect(
+      run('compose_slides', { requestId: 'r2', slides: [{ layout: 'titel' }] }),
+    ).resolves.toMatchObject({ ok: false, errorCode: 'invalid_input' });
+
+    await run('edit_slides', { edits: [{ slide: 2, set: { title: 'New' }, unset: ['subtitle'] }] });
+    expect(editSlides).toHaveBeenCalledWith({
+      edits: [{ slide: 2, set: { title: 'New' }, unset: ['subtitle'] }],
+    });
+    await run('set_theme', { name: 'Ocean', palette: { accent: '#3366FF' } });
+    expect(setTheme).toHaveBeenCalledWith({ name: 'Ocean', palette: { accent: '#3366FF' } });
+    await expect(run('set_theme', { palette: { pink: '#fff' } })).resolves.toMatchObject({
+      errorCode: 'invalid_input',
+    });
+
+    await run('get_presentation_state', { detail: 'intent' });
+    expect(getPresentationState).toHaveBeenCalledWith({ detail: 'intent' });
+    const layouts = (await run('list_authoring_catalog', { kind: 'layouts' })) as {
+      data: { layouts: string[] };
+    };
+    expect(
+      layouts.data.layouts.some((layout) =>
+        layout.startsWith('hero-split(media, title, subtitle?)'),
+      ),
+    ).toBe(true);
+    await expect(run('list_authoring_catalog', { kind: 'tree' })).resolves.toMatchObject({
+      data: { grammar: anyOf(Array) },
+    });
+  });
+
+  it('reports pending intent tools and surfaces composition failures', async () => {
+    const pendingTools = createAdapter().createTools();
+    const pending = pendingTools.find((tool) => tool.name === 'edit_slides');
+    await expect(Promise.resolve(pending?.execute({ edits: [] }))).resolves.toMatchObject({
+      errorCode: 'capability_pending',
+    });
+    await expect(
+      Promise.resolve(pendingTools.find((tool) => tool.name === 'set_theme')?.execute({})),
+    ).resolves.toMatchObject({ errorCode: 'capability_pending' });
+    await expect(
+      Promise.resolve(
+        pendingTools
+          .find((tool) => tool.name === 'compose_slides')
+          ?.execute({ requestId: 'x', slides: [] }),
+      ),
+    ).resolves.toMatchObject({ errorCode: 'capability_pending' });
+
+    const tools = createAdapter(
+      createDelegate({
+        composeSlides: vi.fn(() => Promise.reject(new Error('compose broke'))),
+        editSlides: vi.fn(() => Promise.reject(new Error('edit broke'))),
+        setTheme: vi.fn(() => Promise.reject(new Error('theme broke'))),
+      }),
+    ).createTools();
+    const run = async (name: string, input: Record<string, unknown>) =>
+      tools.find((tool) => tool.name === name)?.execute(input);
+    await expect(run('compose_slides', { requestId: 'y', slides: [] })).resolves.toMatchObject({
+      message: 'compose broke',
+    });
+    await expect(run('edit_slides', { edits: [] })).resolves.toMatchObject({
+      message: 'edit broke',
+    });
+    await expect(run('set_theme', {})).resolves.toMatchObject({ message: 'theme broke' });
   });
 });
