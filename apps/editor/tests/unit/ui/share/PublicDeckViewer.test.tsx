@@ -864,6 +864,76 @@ describe('PublicDeckViewer', () => {
     expect(screen.getByText('1 / 2')).toBeInTheDocument();
   });
 
+  it('autoplays videos configured to play automatically when their slide is shown', async () => {
+    const project = sampleProject.createSampleProject();
+    project.assets['remote-autoplay-video'] = {
+      id: 'remote-autoplay-video',
+      type: 'video',
+      name: 'Autoplay video',
+      mimeType: 'video/mp4',
+      objectUrl: 'https://cdn.localstudio.test/assets/autoplay-video.mp4',
+      storage: 'remote',
+    };
+    project.elements['video-autoplay'] = {
+      assetId: 'remote-autoplay-video',
+      autoplayInPreview: true,
+      controls: false,
+      height: 360,
+      id: 'video-autoplay',
+      locked: false,
+      loop: false,
+      muted: false,
+      opacity: 1,
+      playAcrossSlides: false,
+      repeatMode: 'none',
+      rotation: 0,
+      startOnClick: false,
+      trimStartSeconds: 0,
+      type: 'video',
+      visible: true,
+      volume: 1,
+      width: 640,
+      x: 200,
+      y: 200,
+    };
+    project.pages.push({
+      id: 'page-2',
+      name: 'Slide 2',
+      width: 1920,
+      height: 1080,
+      background: { type: 'color', color: '#111111' },
+      elementIds: ['video-autoplay'],
+    });
+    const { share, shareService } = createRemoteShare(
+      '00000000-0000-4000-8000-000000000210',
+      project,
+    );
+    const playedVideos: HTMLMediaElement[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function playMedia(
+      this: HTMLMediaElement,
+    ) {
+      playedVideos.push(this);
+      return Promise.resolve();
+    });
+
+    render(
+      <PublicDeckViewer
+        shareId={share.shareId}
+        fontImportService={fontImportService}
+        shareService={shareService}
+      />,
+    );
+
+    expect(await screen.findByText('1 / 2')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+
+    const presentedVideo = screen.getByLabelText<HTMLVideoElement>('Autoplay video');
+    await waitFor(() => {
+      expect(playedVideos).toContain(presentedVideo);
+    });
+  });
+
   it('starts shared decks in presenter animation playback mode', async () => {
     const project = sampleProject.createSampleProject();
     project.pages[0]!.animationBuilds = [

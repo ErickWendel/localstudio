@@ -74,6 +74,7 @@ interface AnimationPreviewState {
   pageId: string;
   pendingMediaActionBuildIds: string[];
   phase: 'transition' | 'animation' | 'waiting' | 'complete';
+  playbackRunId: number;
   playing: boolean;
   waitingForClick: boolean;
 }
@@ -1563,6 +1564,7 @@ export function PublicDeckViewer({
   const [activePageIndex, setActivePageIndex] = useState(0);
   const [animationPreview, setAnimationPreview] = useState<AnimationPreviewState | undefined>();
   const animationQueueRef = useRef<ElementAnimationBuild[]>([]);
+  const animationPlaybackRunIdRef = useRef(0);
   const animationTimeoutsRef = useRef<number[]>([]);
   const animationFrameRef = useRef<number | undefined>(undefined);
   const pagePreloadAbortRef = useRef<AbortController | undefined>(undefined);
@@ -1853,6 +1855,9 @@ export function PublicDeckViewer({
       animationQueueRef.current = builds;
       setActivePageIndex(pageIndex);
       const transitionDelay = page.transition?.delayMs ?? 0;
+      // A fresh run id per slide visit is what lets autoplay videos start (and restart on
+      // revisits) when the slide shows, matching the editor's presenter playback.
+      animationPlaybackRunIdRef.current += 1;
       setAnimationPreview({
         activeBuild: undefined,
         activeBuildElementId: undefined,
@@ -1866,6 +1871,7 @@ export function PublicDeckViewer({
           .filter((build) => build.mediaAction === 'play')
           .map((build) => build.id),
         phase: transitionDelay > 0 ? 'transition' : builds.length > 0 ? 'animation' : 'complete',
+        playbackRunId: animationPlaybackRunIdRef.current,
         playing: true,
         waitingForClick: false,
       });
