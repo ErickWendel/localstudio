@@ -1,24 +1,9 @@
 import { ChevronDown } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
 import type { PresentationTheme, ProjectDocument } from '../../../domain/documents/model';
+import { defaultPresentationTheme } from '../../../domain/documents/defaultPresentationTheme';
 import { PanelSection } from '../../components/PanelSection';
 import { TemplateInfoVisibilityControl } from './design-controls/TemplateInfoVisibilityControl';
-
-const defaultPresentationTheme: PresentationTheme = {
-  id: 'theme-default',
-  name: 'Default theme',
-  palette: {
-    accent: '#37FD76',
-    background: '#050D10',
-    mutedText: '#91999D',
-    surface: '#0C1417',
-    text: '#FFFFFF',
-  },
-  typography: {
-    bodyFontFamily: 'Open Sans',
-    headingFontFamily: 'Orbitron',
-  },
-};
 
 function getThemeOptions(project: ProjectDocument) {
   const importedThemes = Object.values(project.themes ?? {}).filter(

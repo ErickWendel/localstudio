@@ -65,7 +65,7 @@ test.describe('native WebMCP model context', () => {
 
     await expect
       .poll(async () => (await listNativeTools(page)).length, { timeout: 30_000 })
-      .toBe(14);
+      .toBe(17);
     await expect(page.getByText('Open AI Tools', { exact: true })).toBeVisible();
     const tools = await listNativeTools(page);
     expect(
@@ -134,7 +134,7 @@ test.describe('native WebMCP model context', () => {
     await webmcp.gotoShowcase();
 
     await page.getByRole('button', { name: 'Discover tools' }).click();
-    await expect(page.getByText('Discovered 14 tools through WebMCP.')).toBeVisible({
+    await expect(page.getByText('Discovered 17 tools through WebMCP.')).toBeVisible({
       timeout: 20_000,
     });
     const editorFrame = page.frameLocator(`iframe[title="${editorFrameTitle}"]`);

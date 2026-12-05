@@ -1,3 +1,5 @@
+import type { SlideIntentRecord, TypeRole, TypeRoleStyle } from '../generative-ui/slideIntentModel';
+
 export type ElementType = 'text' | 'image' | 'gif' | 'video' | 'shape';
 export type ShapeKind =
   | 'arc'
@@ -78,6 +80,7 @@ export interface Page {
   speakerNotes?: string;
   semanticDescription?: SemanticSlideDescription;
   visible?: boolean;
+  intent?: SlideIntentRecord;
 }
 
 export interface SemanticSlideDescription {
@@ -253,6 +256,7 @@ export interface ThemePalette {
 export interface ThemeTypography {
   bodyFontFamily: string;
   headingFontFamily: string;
+  roles?: Partial<Record<TypeRole, Partial<TypeRoleStyle>>>;
 }
 
 export interface ThemePreview {
