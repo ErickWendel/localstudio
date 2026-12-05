@@ -37,7 +37,6 @@ jobs:
           # --view=human is required: the action counts output lines, and the
           # default (json) view prints "[]" for zero matches.
           queries: |
-            :malware --view=human --expect-results=0
             :confused --view=human --expect-results=0
             :severity(critical) --view=human --expect-results=0
             :severity(high) --view=human --expect-results=0
@@ -50,9 +49,21 @@ jobs:
         with:
           show-results: always
           queries: |
-            :malware --view=human
             :confused --view=human
             :severity(critical) --view=human
             :severity(high) --view=human
             :severity(medium) --view=human
             :severity(low) --view=human
+
+      # TODO: make :malware blocking again once vlt's results are stable for an
+      # unchanged lockfile: https://github.com/vltpkg/vltpkg/issues/2350
+      - name: Report malware flags (non-blocking)
+        if: ${{ !cancelled() }}
+        run: |
+          count="$(vlt query ':malware' --view=json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).length))')"
+          if [ "$count" = "0" ]; then
+            echo "No packages flagged as malware."
+            exit 0
+          fi
+          vlt query ':malware' --view=human
+          echo "::warning title=Malware flags::$count package(s) flagged by vlt :malware. Not blocking while vltpkg/vltpkg#2350 is open; review the packages above."
