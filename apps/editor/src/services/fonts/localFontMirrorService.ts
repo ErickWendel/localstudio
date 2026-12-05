@@ -16,6 +16,7 @@ interface BrowserLocalFontMirrorServiceOptions {
   fontDirectoryHandle?: FileSystemDirectoryHandle | undefined;
   fontFaceConstructor?: typeof FontFace | undefined;
   now?: () => Date;
+  permissionTimeoutMs?: number;
   showDirectoryPicker?: (() => Promise<FileSystemDirectoryHandle>) | undefined;
 }
 
@@ -35,6 +36,9 @@ const FONT_MIME_TYPES: Record<(typeof FONT_EXTENSIONS)[number], ProjectFont['mim
 };
 const MAX_SCAN_DEPTH = 3;
 const MAX_TEST_FONT_FILES = 2;
+// Chrome can leave queryPermission pending while another permission request for
+// the origin is queued, so background reads must never wait on it unbounded.
+const DEFAULT_PERMISSION_TIMEOUT_MS = 3000;
 
 function getDefaultShowDirectoryPicker() {
   if (typeof window === 'undefined') return undefined;
@@ -174,6 +178,22 @@ async function scanFontFiles(directory: FileSystemDirectoryHandle, depth = 0): P
   return files.sort((left, right) => left.name.localeCompare(right.name));
 }
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timeoutId = setTimeout(() => resolve(fallback), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timeoutId);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timeoutId);
+        resolve(fallback);
+      },
+    );
+  });
+}
+
 async function ensureReadPermission(directory: FileSystemDirectoryHandle) {
   const handle = directory as DirectoryHandleWithPermissions;
   if (!handle.queryPermission || !handle.requestPermission) return true;
@@ -182,11 +202,23 @@ async function ensureReadPermission(directory: FileSystemDirectoryHandle) {
   return (await handle.requestPermission({ mode: 'read' })) === 'granted';
 }
 
+async function hasGrantedReadPermission(directory: FileSystemDirectoryHandle, timeoutMs: number) {
+  const handle = directory as DirectoryHandleWithPermissions;
+  if (!handle.queryPermission) return true;
+  const permission = await withTimeout<PermissionState | 'timeout'>(
+    handle.queryPermission({ mode: 'read' }),
+    timeoutMs,
+    'timeout',
+  );
+  return permission === 'granted';
+}
+
 export class BrowserLocalFontMirrorService implements LocalFontMirrorService {
   private readonly createObjectURL: typeof URL.createObjectURL;
   private fontDirectoryHandle: FileSystemDirectoryHandle | undefined;
   private readonly fontFaceConstructor: typeof FontFace | undefined;
   private readonly now: () => Date;
+  private readonly permissionTimeoutMs: number;
   private readonly showDirectoryPicker: (() => Promise<FileSystemDirectoryHandle>) | undefined;
 
   constructor(options: BrowserLocalFontMirrorServiceOptions = {}) {
@@ -194,6 +226,7 @@ export class BrowserLocalFontMirrorService implements LocalFontMirrorService {
     this.fontDirectoryHandle = options.fontDirectoryHandle;
     this.fontFaceConstructor = options.fontFaceConstructor ?? (typeof FontFace !== 'undefined' ? FontFace : undefined);
     this.now = options.now ?? (() => new Date());
+    this.permissionTimeoutMs = options.permissionTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS;
     this.showDirectoryPicker = options.showDirectoryPicker ?? getDefaultShowDirectoryPicker();
   }
 
@@ -318,7 +351,9 @@ export class BrowserLocalFontMirrorService implements LocalFontMirrorService {
     if (unresolvedFamilies.length === 0) return { project, addedFonts: [], unresolvedFamilies: [], warnings };
 
     options.onProgress?.({ label: 'Checking local fonts', stage: 'checking-local-fonts' });
-    const files = await this.loadAvailableFontFiles();
+    // Runs while publishing a share (often with no user gesture), so it must not
+    // prompt or wait on folder permission: missing fonts only produce a warning.
+    const files = await this.loadAvailableFontFiles({ prompt: false });
     if (files.length === 0) {
       return {
         project,
@@ -417,16 +452,18 @@ export class BrowserLocalFontMirrorService implements LocalFontMirrorService {
     return {};
   }
 
-  private async loadAvailableFontFiles() {
-    const directory = await this.loadReadableFontDirectory();
+  private async loadAvailableFontFiles(options: { prompt?: boolean } = {}) {
+    const directory = await this.loadReadableFontDirectory(options);
     return directory ? scanFontFiles(directory) : [];
   }
 
-  private async loadReadableFontDirectory() {
+  private async loadReadableFontDirectory({ prompt = true }: { prompt?: boolean } = {}) {
     const directory = this.fontDirectoryHandle ?? (await localFontFolderHandleStore.load());
     if (!directory) return undefined;
-    if (!(await ensureReadPermission(directory))) return undefined;
-    return directory;
+    const readable = prompt
+      ? await ensureReadPermission(directory)
+      : await hasGrantedReadPermission(directory, this.permissionTimeoutMs);
+    return readable ? directory : undefined;
   }
 
   private createWarning(code: string, message: string): ImportWarning {
