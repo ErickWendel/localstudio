@@ -206,6 +206,50 @@ describe('BrowserFileSystemProjectRepository asset files', () => {
     expect(savedProject.assets['asset-remote']?.objectUrl).toBeUndefined();
   });
 
+  it('downloads a still-remote asset once across repeated saved-project reads', async () => {
+    const directory = new MockDirectoryHandle();
+    const fetchRemoteAsset = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response('remote image', { headers: { 'content-type': 'image/png' } })),
+    );
+    let objectUrlCount = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      objectUrlCount += 1;
+      return `blob:remote-image-${objectUrlCount}`;
+    });
+    directory.files.set(
+      'project.json',
+      JSON.stringify({
+        ...sampleProject.createSampleProject(),
+        assets: {
+          'asset-remote': {
+            id: 'asset-remote',
+            type: 'image',
+            name: 'Remote image',
+            mimeType: 'image/png',
+            objectUrl: 'https://images.unsplash.com/generated-photo.png',
+            storage: 'remote',
+          },
+        },
+      }),
+    );
+    const repository = new BrowserFileSystemProjectRepository({
+      fetch: fetchRemoteAsset as unknown as typeof fetch,
+      pickDirectory: () => Promise.resolve(directory as unknown as FileSystemDirectoryHandle),
+      recentProjectStore: new MemoryRecentProjectHandleStore(),
+    });
+
+    await repository.importProject();
+    const firstRead = await repository.readPersistedProject();
+    const secondRead = await repository.readPersistedProject();
+
+    expect(fetchRemoteAsset).toHaveBeenCalledTimes(1);
+    expect(firstRead?.assets['asset-remote']?.objectUrl).toMatch(/^blob:remote-image-/);
+    expect(secondRead?.assets['asset-remote']?.objectUrl).toMatch(/^blob:remote-image-/);
+    expect(secondRead?.assets['asset-remote']?.objectUrl).not.toBe(
+      firstRead?.assets['asset-remote']?.objectUrl,
+    );
+  });
+
   it('keeps hydrated file-backed object URLs out of project.json when saved again', async () => {
     const directory = new MockDirectoryHandle();
     const assetsDirectory = new MockDirectoryHandle();

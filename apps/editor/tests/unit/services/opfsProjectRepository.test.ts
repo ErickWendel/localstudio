@@ -313,6 +313,50 @@ describe('OpfsProjectRepository', () => {
     expect(savedProject.assets['asset-remote']?.objectUrl).toBeUndefined();
   });
 
+  it('downloads a still-remote asset once across repeated saved-project reads', async () => {
+    const root = new MockDirectoryHandle();
+    const storage = new MemoryStorage();
+    const fetchRemoteAsset = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response('remote gif', { headers: { 'content-type': 'image/gif' } })),
+    );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('remote gif', { headers: { 'content-type': 'image/gif' } }),
+    );
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:remote-gif');
+    const project: ProjectDocument = {
+      ...sampleProject.createSampleProject(),
+      assets: {
+        'asset-remote': {
+          id: 'asset-remote',
+          type: 'gif',
+          name: 'Remote GIF',
+          mimeType: 'image/gif',
+          objectUrl: 'https://media.giphy.com/media/generated/giphy.gif',
+          storage: 'remote',
+        },
+      },
+    };
+    await new OpfsProjectRepository({
+      getRootDirectory: () => Promise.resolve(root as unknown as FileSystemDirectoryHandle),
+      storage,
+    }).saveProject(project);
+    const projectDirectory = await getProjectDirectory(root, project.name);
+    projectDirectory.files.set('project.json', JSON.stringify(project));
+    const repository = new OpfsProjectRepository({
+      fetch: fetchRemoteAsset as unknown as typeof fetch,
+      getRootDirectory: () => Promise.resolve(root as unknown as FileSystemDirectoryHandle),
+      storage,
+    });
+
+    await repository.loadProject();
+    const firstRead = await repository.readPersistedProject();
+    const secondRead = await repository.readPersistedProject();
+
+    expect(fetchRemoteAsset).toHaveBeenCalledTimes(1);
+    expect(firstRead?.assets['asset-remote']?.objectUrl).toBe('blob:remote-gif');
+    expect(secondRead?.assets['asset-remote']?.objectUrl).toBe('blob:remote-gif');
+  });
+
   it('persists project fonts under fonts and hydrates object URLs on load', async () => {
     const root = new MockDirectoryHandle();
     const storage = new MemoryStorage();
