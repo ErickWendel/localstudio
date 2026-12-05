@@ -1,0 +1,58 @@
+name: Security audit
+
+# Strict daily audit of the locked dependency tree. New advisories land against
+# packages already in vlt-lock.json; this surfaces them within a day without
+# blocking unrelated PRs (CI only blocks medium/low on dependency changes).
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Strict supply-chain audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 26
+
+      - name: Install vlt
+        run: curl -fsSL https://install.vlt.sh | bash
+
+      - name: Install dependencies
+        run: vlt install --frozen-lockfile
+
+      - name: Enforce dependency policies
+        uses: vltpkg/policies@8c931ca98445eed29d42847ab84da13e968c2b09 # v2.0.2
+        with:
+          # --view=human is required: the action counts output lines, and the
+          # default (json) view prints "[]" for zero matches.
+          queries: |
+            :malware --view=human --expect-results=0
+            :confused --view=human --expect-results=0
+            :severity(critical) --view=human --expect-results=0
+            :severity(high) --view=human --expect-results=0
+            :severity(medium) --view=human --expect-results=0
+            :severity(low) --view=human --expect-results=0
+
+      - name: Show packages that broke a policy
+        if: failure()
+        uses: vltpkg/policies@8c931ca98445eed29d42847ab84da13e968c2b09 # v2.0.2
+        with:
+          show-results: always
+          queries: |
+            :malware --view=human
+            :confused --view=human
+            :severity(critical) --view=human
+            :severity(high) --view=human
+            :severity(medium) --view=human
+            :severity(low) --view=human

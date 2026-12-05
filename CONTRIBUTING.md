@@ -53,8 +53,11 @@ Do not commit generated `dist/`, `coverage/`, `playwright-report/`, or `test-res
 - Avoid versions published in the last few days unless you need a fix from them.
 - Dependency install scripts are blocked by default. If a package really needs one, allow it explicitly with
   `vlt build '<query>'` (saved to `vlt.json`) and say why in the PR.
-- CI enforces dependency policies with [vltpkg/policies](https://github.com/vltpkg/policies): it fails on malware,
-  manifest confusion and vulnerabilities of any severity. There is no allowlist. Check locally with
+- CI enforces dependency policies with [vltpkg/policies](https://github.com/vltpkg/policies). Every PR fails on
+  malware, manifest confusion and critical or high vulnerabilities. Medium and low vulnerabilities fail PRs that change
+  dependencies (`vlt-lock.json`, `vlt.json` or a `package.json`) and are warnings on other PRs and on `main`, so an
+  advisory published overnight does not block unrelated work. The daily `Security audit` workflow fails on every
+  severity: when it goes red, open a fix PR. There is no allowlist. Check locally with
   `vlt query ':severity(low)'` (or `critical`, `high`, `medium`, `:malware`); the tree shows which dependency pulls a
   package in. Fix findings by upgrading, or, when a dependency pins a vulnerable transitive version, override it with
   a `modifiers` entry in `vlt.json` (e.g. `"#pptxgenjs > #image-size": "^2.0.4"`) and verify the dependent still works.
