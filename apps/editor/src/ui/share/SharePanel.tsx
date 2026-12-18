@@ -1,8 +1,5 @@
 import { useState } from 'react';
-import type {
-  ShareMetadata,
-  SharePublishProgress,
-} from '../../services/contracts/interfaces';
+import type { ShareMetadata, SharePublishProgress } from '../../services/contracts/interfaces';
 import { copyShareText } from './shareClipboard';
 
 export interface ShareRecordingOption {
@@ -24,10 +21,17 @@ interface SharePanelProps {
   onPresent: () => void;
 }
 
-function getStatusLabel(share: ShareMetadata | undefined, isCopying: boolean) {
+function getStatusLabel(
+  share: ShareMetadata | undefined,
+  isCopying: boolean,
+  copiedShareId: string | undefined,
+) {
   if (isCopying) return 'Copying link...';
   if (!share) return 'Not shared yet';
   if (share.status === 'copied') return 'Copied';
+  // Editing the deck republishes the same link in the background. Once that finishes the
+  // link the user copied is still the current one, so keep saying so.
+  if (share.status === 'published' && share.shareId === copiedShareId) return 'Copied';
   if (share.status === 'syncing') return 'Syncing';
   if (share.status === 'sync-failed') return 'Sync failed';
   return 'Published';
@@ -46,13 +50,15 @@ export function SharePanel({
   onPresent,
 }: SharePanelProps) {
   const defaultRecordingId = recordingOptions[0]?.id;
-  const [selectedRecordingId, setSelectedRecordingId] = useState<string | undefined>(defaultRecordingId);
+  const [selectedRecordingId, setSelectedRecordingId] = useState<string | undefined>(
+    defaultRecordingId,
+  );
   const [lastCopiedShare, setLastCopiedShare] = useState<ShareMetadata | undefined>();
   const [isCopying, setIsCopying] = useState(false);
   const [copyError, setCopyError] = useState<string | undefined>();
   const currentShare = share ?? lastCopiedShare;
   const publicLinkUnavailable = Boolean(publicLinkUnavailableReason);
-  const statusLabel = getStatusLabel(currentShare, isCopying);
+  const statusLabel = getStatusLabel(currentShare, isCopying, lastCopiedShare?.shareId);
   const progressPercent = shareProgress
     ? Math.round((shareProgress.current / shareProgress.total) * 100)
     : 0;
@@ -65,7 +71,8 @@ export function SharePanel({
       : 'Sync the deck to prepare a public view link.');
   const showRecordingPicker = recordingOptions.length > 1;
   const activeSelectedRecordingId =
-    selectedRecordingId && recordingOptions.some((recording) => recording.id === selectedRecordingId)
+    selectedRecordingId &&
+    recordingOptions.some((recording) => recording.id === selectedRecordingId)
       ? selectedRecordingId
       : defaultRecordingId;
 
@@ -98,7 +105,12 @@ export function SharePanel({
           <h2>Share design</h2>
           <p>{projectName}</p>
         </div>
-        <button className="stitch-icon-button" type="button" aria-label="Close share panel" onClick={onClose}>
+        <button
+          className="stitch-icon-button"
+          type="button"
+          aria-label="Close share panel"
+          onClick={onClose}
+        >
           <span className="material-symbols-outlined" aria-hidden="true">
             close
           </span>
@@ -179,13 +191,22 @@ export function SharePanel({
           </span>
           Download
         </button>
-        <button className="share-action-button share-action-button-accent" type="button" onClick={onPresent}>
+        <button
+          className="share-action-button share-action-button-accent"
+          type="button"
+          onClick={onPresent}
+        >
           <span className="share-action-icon material-symbols-outlined" aria-hidden="true">
             co_present
           </span>
           Present
         </button>
-        <button className="share-action-button" type="button" disabled={!currentShare} onClick={openPublicView}>
+        <button
+          className="share-action-button"
+          type="button"
+          disabled={!currentShare}
+          onClick={openPublicView}
+        >
           <span className="share-action-icon material-symbols-outlined" aria-hidden="true">
             link
           </span>

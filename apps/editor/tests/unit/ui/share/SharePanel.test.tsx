@@ -42,6 +42,38 @@ describe('SharePanel', () => {
     }
   });
 
+  it('keeps showing Copied when the copied link is republished in the background', async () => {
+    const user = userEvent.setup();
+    const copiedShare = createShareMetadata({ status: 'copied' });
+    const panelProps = {
+      projectName: 'Untitled AI Deck',
+      onClose: vi.fn(),
+      onCopyLink: vi.fn().mockResolvedValue(copiedShare),
+      onDownload: vi.fn(),
+      onPresent: vi.fn(),
+    };
+    const { rerender } = render(<SharePanel {...panelProps} share={createShareMetadata()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Copy link' }));
+    rerender(<SharePanel {...panelProps} share={copiedShare} />);
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+
+    // A background republish of the same link: syncing, then published again.
+    rerender(<SharePanel {...panelProps} share={createShareMetadata({ status: 'syncing' })} />);
+    expect(screen.getByText('Syncing')).toBeInTheDocument();
+    rerender(<SharePanel {...panelProps} share={createShareMetadata({ status: 'published' })} />);
+    expect(screen.getByText('Copied')).toBeInTheDocument();
+
+    // A different share was never copied, so it reads as published.
+    rerender(
+      <SharePanel
+        {...panelProps}
+        share={createShareMetadata({ shareId: 'other-share', status: 'published' })}
+      />,
+    );
+    expect(screen.getByText('Published')).toBeInTheDocument();
+  });
+
   it('shows the not shared state before the synced link is available', () => {
     render(
       <SharePanel
@@ -116,8 +148,14 @@ describe('SharePanel', () => {
     await waitFor(() => {
       expect(onCopyLink).toHaveBeenCalledTimes(1);
     });
-    expect(await screen.findByDisplayValue('https://localstudio.test/s/share-panel-id')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('<iframe src="https://localstudio.test/embed/share-panel-id"></iframe>')).toBeInTheDocument();
+    expect(
+      await screen.findByDisplayValue('https://localstudio.test/s/share-panel-id'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByDisplayValue(
+        '<iframe src="https://localstudio.test/embed/share-panel-id"></iframe>',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText('Copied')).toBeInTheDocument();
   });
 
@@ -262,6 +300,10 @@ describe('SharePanel', () => {
 
     await user.click(screen.getByRole('button', { name: 'Public view link' }));
 
-    expect(open).toHaveBeenCalledWith('https://localstudio.test/s/share-panel-id', '_blank', 'noopener,noreferrer');
+    expect(open).toHaveBeenCalledWith(
+      'https://localstudio.test/s/share-panel-id',
+      '_blank',
+      'noopener,noreferrer',
+    );
   });
 });
