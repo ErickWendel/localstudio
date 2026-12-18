@@ -23,6 +23,8 @@ import { deckLocalizationCapability } from '../../../services/automation/deckLoc
 import { authoringRevision } from '../../../services/automation/getAuthoringSlideRevision';
 import { localSlideDescriptionGenerator } from '../../../services/automation/localSlideDescriptionGenerator';
 import { PowerPointUrlImportService } from '../../../services/automation/powerPointUrlImportService';
+import { canvasTextMeasurer } from '../../../services/browser/canvasTextMeasurer';
+import { documentFontLoader } from '../../../services/browser/documentFontLoader';
 import { imageGenerationModel } from '../../../services/image-generation/imageGenerationModel';
 import { projectForCloudMirror } from '../../../services/mirror/projectForCloudMirror';
 import {
@@ -1738,12 +1740,14 @@ function EditorDesktopShell({ services }: EditorShellProps) {
       stockMediaService: services.stockMediaService,
       translatorService: services.translatorService,
     });
+    const textMeasurer = canvasTextMeasurer.create();
     const deckLocalization = deckLocalizationCapability.create({
       applyProject,
       descriptionGenerator: localSlideDescriptionGenerator.create(),
       getProject,
       getProjectRevision: authoringRevision.getPresentation,
       getSlideRevision: authoringRevision.getSlide,
+      textMeasurer,
       translatorService: services.translatorService,
     });
     const powerPointUrlImportService = new PowerPointUrlImportService({
@@ -1789,7 +1793,9 @@ function EditorDesktopShell({ services }: EditorShellProps) {
       replaceProject: (project) => authoringVmRef.current.replaceProjectForAutomation(project),
       applyProject,
       powerPointUrlImportService,
+      textMeasurer,
       visualCapability,
+      waitForFonts: documentFontLoader.waitForFonts,
     });
     const handleOperationStatusChange = (status: AuthoringOperationStatus) => {
       if (status.state === 'queued') {

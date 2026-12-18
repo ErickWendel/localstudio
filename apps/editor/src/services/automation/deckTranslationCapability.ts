@@ -1,5 +1,7 @@
 import type { DesignElement, ProjectDocument } from '../../domain/documents/model';
 import { textParagraphRetext } from '../../domain/documents/textParagraphRetext';
+import type { TextMeasurer } from '../../domain/generative-ui/slideIntentModel';
+import { textWrapMeasurer } from '../../domain/generative-ui/textWrapMeasurer';
 import type {
   DeckCapabilityProgressReporter,
   DeckLocalizationCapabilityOptions,
@@ -77,19 +79,20 @@ function normalizeTranslatedText(original: string, translated: string) {
   return original.includes('\n') ? translated.trim() : translated.replace(/\s+/g, ' ').trim();
 }
 
-function likelyOverflows(element: Extract<DesignElement, { type: 'text' }>, text: string) {
-  const charactersPerLine = Math.max(
-    1,
-    Math.floor(element.width / Math.max(1, element.fontSize * 0.58)),
-  );
-  const availableLines = Math.max(
-    1,
-    Math.floor(element.height / Math.max(1, element.fontSize * 1.08)),
-  );
-  const requiredLines = text.split('\n').reduce((total, line) => {
-    return total + Math.max(1, Math.ceil(Array.from(line).length / charactersPerLine));
-  }, 0);
-  return requiredLines > availableLines;
+function overflowsFrame(
+  element: Extract<DesignElement, { type: 'text' }>,
+  text: string,
+  measurer: TextMeasurer,
+) {
+  const measured = measurer.measure({
+    text,
+    fontFamily: element.fontFamily,
+    fontSize: element.fontSize,
+    fontWeight: element.fontWeight,
+    lineHeight: element.lineHeight ?? 1.05,
+    width: element.width,
+  });
+  return measured.height > element.height + 0.5;
 }
 
 // "pt" already satisfies "pt-BR", while distinct scripts or regions such as zh-Hans/zh-Hant do not.
@@ -106,6 +109,7 @@ function boundedPush<T>(values: T[], value: T) {
 
 function createCapability(options: DeckLocalizationCapabilityOptions) {
   const now = options.now ?? (() => new Date().toISOString());
+  const measurer = options.textMeasurer ?? textWrapMeasurer.heuristic;
 
   async function translateDeckAndNotes(
     input: { targetLanguage: string; sourceLanguage?: string | undefined },
@@ -197,7 +201,7 @@ function createCapability(options: DeckLocalizationCapabilityOptions) {
               sourceLanguage: detectedLanguage,
             }),
           );
-          if (likelyOverflows(element, translated)) {
+          if (overflowsFrame(element, translated, measurer)) {
             overflowWarningCount += 1;
             boundedPush(overflowWarnings, {
               slideId: page.id,

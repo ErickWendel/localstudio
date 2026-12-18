@@ -12,6 +12,9 @@ const showcaseCards = [
   ['translate_deck_and_notes', 'Translate deck and notes'],
   ['generate_deck_detailed_description', 'Generate detailed descriptions'],
   ['list_authoring_catalog', 'List authoring catalog'],
+  ['compose_slides', 'Compose slides'],
+  ['edit_slides', 'Edit slide slots'],
+  ['set_theme', 'Set theme'],
   ['upsert_slide_content', 'Upsert slide content'],
   ['generate_image', 'Generate image'],
   ['get_slide_preview', 'Focus slide preview'],
@@ -32,6 +35,9 @@ const showcaseSections = [
       'Create presentation',
       'Import PowerPoint from URL',
       'Translate deck and notes',
+      'Compose slides',
+      'Edit slide slots',
+      'Set theme',
       'Upsert slide content',
       'Generate image',
     ],
@@ -106,12 +112,12 @@ test.describe('WebMCP discover tools journey', () => {
     expect(editorFrameGeometry.iframeHeight).toBeGreaterThan(editorFrameGeometry.frameHeight - 40);
     await page.getByRole('button', { name: 'Discover tools' }).click();
     await expect(
-      page.getByText('Discovered 14 tools through the local demo bridge.'),
+      page.getByText('Discovered 17 tools through the local demo bridge.'),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'create_presentation' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'import_powerpoint_from_disk' })).toHaveCount(0);
     const workflow = page.locator('[aria-label="Demo workflow"]');
-    await expect(workflow.getByRole('button')).toHaveCount(13);
+    await expect(workflow.getByRole('button')).toHaveCount(16);
     for (const [, label] of showcaseActionCards) {
       await expect(workflow.getByRole('button', { name: label })).toBeVisible();
     }
@@ -327,7 +333,7 @@ test.describe('WebMCP discover tools journey', () => {
     const webmcp = new WebMcpPage(page, getServer().baseURL);
     await webmcp.gotoShowcase();
     await page.getByRole('button', { name: 'Discover tools' }).click();
-    await expect(page.getByText('Discovered 14 tools through WebMCP.')).toBeVisible();
+    await expect(page.getByText('Discovered 17 tools through WebMCP.')).toBeVisible();
 
     for (const [, label] of showcaseActionCards) {
       await page.getByRole('button', { name: label, exact: true }).click();

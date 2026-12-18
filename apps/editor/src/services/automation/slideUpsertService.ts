@@ -460,6 +460,10 @@ async function apply(
     ...(existingPage?.semanticDescription
       ? { semanticDescription: { ...existingPage.semanticDescription, stale: true } }
       : {}),
+    ...(existingPage?.transition ? { transition: existingPage.transition } : {}),
+    ...(existingPage?.layoutId ? { layoutId: existingPage.layoutId } : {}),
+    // Merging exact primitives keeps the slide's intent; bound layers changed here read as detached.
+    ...(batch.mode === 'merge' && existingPage?.intent ? { intent: existingPage.intent } : {}),
     visible: existingPage?.visible ?? true,
   };
   const pages = [...project.pages];

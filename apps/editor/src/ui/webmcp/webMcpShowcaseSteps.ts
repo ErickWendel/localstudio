@@ -71,6 +71,41 @@ const sections: WebMcpShowcaseSection[] = [
         input: { targetLanguage: 'pt-BR' },
       },
       {
+        label: 'Compose slides',
+        toolName: 'compose_slides',
+        input: {
+          requestId: 'webmcp-showcase-compose',
+          slides: [
+            {
+              layout: 'title',
+              slots: {
+                title: 'Presentations become agent-native',
+                subtitle: 'Layouts, theme, and fitting come from LocalStudio.',
+              },
+            },
+            {
+              layout: 'title-bullets',
+              slots: {
+                title: 'One call, editable layers',
+                bullets: ['Name a layout', 'Fill its slots', 'Edit later by slot path'],
+              },
+            },
+          ],
+        },
+      },
+      {
+        label: 'Edit slide slots',
+        toolName: 'edit_slides',
+        input: {
+          edits: [{ slide: 2, set: { 'bullets[2]': 'Theme changes restyle every slide' } }],
+        },
+      },
+      {
+        label: 'Set theme',
+        toolName: 'set_theme',
+        input: { name: 'Ocean', palette: { accent: '#36D7FF', surface: '#0B1B26' } },
+      },
+      {
         label: 'Upsert slide content',
         toolName: 'upsert_slide_content',
         input: {
@@ -130,14 +165,16 @@ const sections: WebMcpShowcaseSection[] = [
   {
     id: 'assets-styling',
     title: 'Assets and styling',
-    description: 'Discover fonts, animation options, and stock media references.',
+    description: 'Discover layouts, fonts, animation options, and stock media references.',
     steps: [
       {
         label: 'List authoring catalog',
         toolName: 'list_authoring_catalog',
         execution: 'parallel',
-        input: { kind: 'fonts' },
+        input: { kind: 'layouts' },
         options: [
+          { id: 'layouts', label: 'Layouts', input: { kind: 'layouts' } },
+          { id: 'tree', label: 'Tree grammar', input: { kind: 'tree' } },
           { id: 'fonts', label: 'Fonts', input: { kind: 'fonts' } },
           {
             id: 'text-animations',

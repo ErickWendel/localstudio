@@ -1,7 +1,12 @@
 import type { AuthoringResult } from '../automation/authoringAutomationController';
 import { authoringAutomationController } from '../automation/authoringAutomationController';
+import type {
+  ComposeSlidesInput,
+  EditSlidesInput,
+} from '../automation/slideCompositionCapability';
 import type { SlideUpsertBatch } from '../automation/slideUpsertService';
 import { promptRecipes } from '../../ui/editor/prompting/promptRecipes';
+import { slideIntentInputSchemas } from './slideIntentInputSchemas';
 import { slideUpsertInputSchema } from './slideUpsertInputSchema';
 import { webMcpInputValidator } from './webMcpInputValidator';
 
@@ -139,13 +144,13 @@ export class WebMcpToolAdapter {
         name: 'get_presentation_state',
         title: 'Inspect presentation state',
         description:
-          'Return bounded project and slide state. Detailed element data is limited to five slides per call.',
+          'Return bounded project and slide state. detail "intent" returns up to 10 slides as layout + slots (compact summaries for slides not composed from intent); "elements" returns raw element data for up to five slides.',
         annotations: readerAnnotations,
         inputSchema: {
           type: 'object',
           additionalProperties: false,
           properties: {
-            detail: { type: 'string', enum: ['summary', 'elements'] },
+            detail: { type: 'string', enum: ['summary', 'elements', 'intent'] },
             slideNumbers: { type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: 5 },
             cursor: { type: 'integer', minimum: 0 },
             elementCursor: { type: 'integer', minimum: 0 },
@@ -154,7 +159,12 @@ export class WebMcpToolAdapter {
         },
         execute: (input) =>
           this.controller.getPresentationState({
-            detail: stringInput(input, 'detail') === 'elements' ? 'elements' : 'summary',
+            detail:
+              stringInput(input, 'detail') === 'elements'
+                ? 'elements'
+                : stringInput(input, 'detail') === 'intent'
+                  ? 'intent'
+                  : 'summary',
             ...(optionalNumberArrayInput(input, 'slideNumbers')
               ? { slideNumbers: optionalNumberArrayInput(input, 'slideNumbers') }
               : {}),
@@ -252,7 +262,7 @@ export class WebMcpToolAdapter {
         name: 'list_authoring_catalog',
         title: 'List authoring catalog',
         description:
-          'List usable fonts or animations compatible with a text, image, GIF, video, or shape element.',
+          'List layout signatures for compose_slides (layouts), the custom tree grammar (tree), usable fonts, or animations compatible with an element type.',
         annotations: readerAnnotations,
         inputSchema: {
           type: 'object',
@@ -265,13 +275,13 @@ export class WebMcpToolAdapter {
             },
           ],
           properties: {
-            kind: { type: 'string', enum: ['fonts', 'animations'] },
+            kind: { type: 'string', enum: ['layouts', 'tree', 'fonts', 'animations'] },
             elementType: { type: 'string', enum: ['text', 'image', 'gif', 'video', 'shape'] },
           },
         },
         execute: (input) =>
           this.controller.listAuthoringCatalog({
-            kind: stringInput(input, 'kind') as 'fonts' | 'animations',
+            kind: stringInput(input, 'kind') as 'fonts' | 'animations' | 'layouts' | 'tree',
             ...(optionalStringInput(input, 'elementType')
               ? {
                   elementType: optionalStringInput(input, 'elementType') as
@@ -283,6 +293,34 @@ export class WebMcpToolAdapter {
                 }
               : {}),
           }),
+      },
+      {
+        name: 'compose_slides',
+        title: 'Compose slides',
+        description:
+          'Create 1-10 editable slides from a layout name plus slot values; LocalStudio handles positions, theme colors, fonts, and text fitting. Example slide: {layout:"title-bullets", slots:{title:"Why", bullets:["Fast","Local"]}}. Slot signatures: list_authoring_catalog {kind:"layouts"}; custom trees: {kind:"tree"}. Colors are theme tokens (accent, background, surface, text, muted) or #RRGGBB. Each slide is applied on its own; the result lists slide numbers and any problems (overflow with fitsChars, unknown slots). mode append (default, fills an empty starter slide), replace from at, or insert at.',
+        annotations: operationAnnotations,
+        inputSchema: slideIntentInputSchemas.compose,
+        execute: (input) =>
+          this.controller.composeSlides(input as unknown as ComposeSlidesInput),
+      },
+      {
+        name: 'edit_slides',
+        title: 'Edit slide slots',
+        description:
+          'Change composed slides by slot path, e.g. {slide:2, set:{"bullets[1]":"New text", title:"New"}, unset:["subtitle"]}. Slides re-lay out; layers a person moved keep their position. Optional layout switches the layout and keeps slots.',
+        annotations: operationAnnotations,
+        inputSchema: slideIntentInputSchemas.edit,
+        execute: (input) => this.controller.editSlides(input as unknown as EditSlidesInput),
+      },
+      {
+        name: 'set_theme',
+        title: 'Set deck theme',
+        description:
+          'Create, update, or switch the deck theme (palette, heading/body fonts, type role sizes). Every composed slide restyles in one step.',
+        annotations: operationAnnotations,
+        inputSchema: slideIntentInputSchemas.setTheme,
+        execute: (input) => this.controller.setTheme(input),
       },
       {
         name: 'upsert_slide_content',

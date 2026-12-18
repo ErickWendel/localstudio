@@ -19,6 +19,9 @@ const authoringToolNames = [
   'translate_deck_and_notes',
   'generate_deck_detailed_description',
   'list_authoring_catalog',
+  'compose_slides',
+  'edit_slides',
+  'set_theme',
   'upsert_slide_content',
   'generate_image',
   'get_slide_preview',
@@ -92,7 +95,7 @@ describe('EditorShell', () => {
     render(<EditorShell services={createAppServices()} />);
 
     await waitFor(() => {
-      expect((window as WebMcpDemoWindow).localStudioWebMcpTools).toHaveLength(14);
+      expect((window as WebMcpDemoWindow).localStudioWebMcpTools).toHaveLength(17);
     });
     expect((window as WebMcpDemoWindow).localStudioWebMcpTools?.map((tool) => tool.name)).toEqual(
       authoringToolNames,
@@ -117,7 +120,7 @@ describe('EditorShell', () => {
     expect(
       screen.queryByRole('heading', { name: 'Open this workspace on a desktop screen.' }),
     ).not.toBeInTheDocument();
-    expect((window as WebMcpDemoWindow).localStudioWebMcpTools).toHaveLength(14);
+    expect((window as WebMcpDemoWindow).localStudioWebMcpTools).toHaveLength(17);
   });
 
   it('renders the approved editor shell landmarks', async () => {

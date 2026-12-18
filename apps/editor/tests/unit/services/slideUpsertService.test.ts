@@ -350,4 +350,42 @@ describe('slideUpsertService', () => {
     expect(resolveMedia).not.toHaveBeenCalled();
     expect(project.pages[0]?.elementIds).toEqual([]);
   });
+
+  it('keeps slide transitions, layouts, and merge-mode intent on rewrite', async () => {
+    const base = sampleProject.createSampleProject();
+    const page = base.pages[0];
+    if (!page) throw new Error('missing page');
+    const intent = { version: 1 as const, layout: 'title', slots: { title: 'x' }, bindings: {} };
+    const project = {
+      ...base,
+      pages: [
+        {
+          ...page,
+          layoutId: 'layout-1',
+          transition: { effect: 'fade' as const, delayMs: 0 },
+          intent,
+        },
+      ],
+    };
+    const merged = await slideUpsertService.apply(
+      project,
+      { requestId: 'merge', slideNumber: 1, mode: 'merge', elements: [] },
+      options,
+    );
+    expect(merged.project.pages[0]).toMatchObject({
+      layoutId: 'layout-1',
+      transition: { effect: 'fade' },
+      intent,
+    });
+    const replaced = await slideUpsertService.apply(
+      project,
+      { requestId: 'replace', slideNumber: 1, mode: 'replace', elements: [] },
+      options,
+    );
+    expect(replaced.project.pages[0]).toMatchObject({
+      layoutId: 'layout-1',
+      transition: { effect: 'fade' },
+    });
+    expect(replaced.project.pages[0]?.intent).toBeUndefined();
+  });
 });
