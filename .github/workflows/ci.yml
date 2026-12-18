@@ -407,6 +407,18 @@ jobs:
           path: ${{ matrix.raw_path }}
           if-no-files-found: ignore
 
+      - name: Upload Playwright failure screenshots, videos and error context
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-failures-${{ matrix.report }}
+          path: |
+            test-results/**/*.png
+            test-results/**/*.webm
+            test-results/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Add E2E coverage report to job summary
         if: ${{ always() && matrix.coverage_report != '0' }}
         run: |
