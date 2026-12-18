@@ -55,6 +55,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # Partial, sparse clone: skip the ~500 MB of binaries this job never reads.
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/artifacts/
+            !/tests/e2e/fixtures/
+            !/apps/landing/public/**/*.mp4
+            !/apps/landing/public/**/*.gif
+            !/apps/landing/public/**/*.webp
+            !/apps/landing/public/**/*.png
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -98,6 +110,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # Partial, sparse clone: skip the ~500 MB of binaries this job never reads.
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/artifacts/
+            !/tests/e2e/fixtures/
+            !/apps/landing/public/**/*.mp4
+            !/apps/landing/public/**/*.gif
+            !/apps/landing/public/**/*.webp
+            !/apps/landing/public/**/*.png
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -150,6 +174,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # Partial, sparse clone: skip the ~500 MB of binaries this job never reads.
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/artifacts/
+            !/tests/e2e/fixtures/
+            !/apps/landing/public/**/*.mp4
+            !/apps/landing/public/**/*.gif
+            !/apps/landing/public/**/*.webp
+            !/apps/landing/public/**/*.png
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -210,6 +246,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # Partial, sparse clone: skip the ~500 MB of binaries this job never reads.
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/artifacts/
+            !/tests/e2e/fixtures/
+            !/apps/landing/public/**/*.mp4
+            !/apps/landing/public/**/*.gif
+            !/apps/landing/public/**/*.webp
+            !/apps/landing/public/**/*.png
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -346,6 +394,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # E2E needs the fixtures; only the PowerPoint artifacts are skipped.
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/artifacts/
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -449,6 +504,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # Partial, sparse clone: skip the ~500 MB of binaries this job never reads.
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/artifacts/
+            !/tests/e2e/fixtures/
+            !/apps/landing/public/**/*.mp4
+            !/apps/landing/public/**/*.gif
+            !/apps/landing/public/**/*.webp
+            !/apps/landing/public/**/*.png
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -528,6 +595,17 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          # Partial, sparse clone: skip the ~500 MB of binaries this job never reads.
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/artifacts/
+            !/tests/e2e/fixtures/
+            !/apps/landing/public/**/*.mp4
+            !/apps/landing/public/**/*.gif
+            !/apps/landing/public/**/*.webp
+            !/apps/landing/public/**/*.png
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -632,6 +710,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # The build needs landing media but not the E2E fixtures or artifacts.
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/artifacts/
+            !/tests/e2e/fixtures/
 
       - name: Setup Node
         uses: actions/setup-node@v5
