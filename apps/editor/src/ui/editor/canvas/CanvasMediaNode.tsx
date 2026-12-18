@@ -1,7 +1,32 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type Konva from 'konva';
 import { Image as KonvaImage } from 'react-konva';
 import type { CommonElementProps } from './canvas-element-props';
+
+// A broken image (its src failed to load: missing, revoked or corrupt file) makes
+// CanvasRenderingContext2D.drawImage throw. Konva draws synchronously when the stage
+// resizes, inside React's commit, so a single broken GIF would unmount the whole editor.
+function isBrokenImage(media: HTMLImageElement | HTMLVideoElement) {
+  return media instanceof HTMLImageElement && media.complete && media.naturalWidth === 0;
+}
+
+function useIsBrokenImage(media: HTMLImageElement | HTMLVideoElement) {
+  const [broken, setBroken] = useState(() => isBrokenImage(media));
+
+  useEffect(() => {
+    const update = () => setBroken(isBrokenImage(media));
+    update();
+    if (!(media instanceof HTMLImageElement)) return;
+    media.addEventListener('load', update);
+    media.addEventListener('error', update);
+    return () => {
+      media.removeEventListener('load', update);
+      media.removeEventListener('error', update);
+    };
+  }, [media]);
+
+  return broken;
+}
 
 export function CanvasMediaNode({
   commonProps,
@@ -15,6 +40,7 @@ export function CanvasMediaNode({
   redrawContinuously: boolean;
 }) {
   const imageRef = useRef<Konva.Image>(null);
+  const broken = useIsBrokenImage(media);
   const setImageRef = useCallback(
     (node: Konva.Image | null) => {
       imageRef.current = node;
@@ -49,7 +75,7 @@ export function CanvasMediaNode({
       media.addEventListener('pause', stopRedraw);
       media.addEventListener('ended', stopRedraw);
       if (!media.paused) startRedraw();
-    } else if (redrawContinuously) {
+    } else if (redrawContinuously && !broken) {
       startRedraw();
     }
 
@@ -63,7 +89,9 @@ export function CanvasMediaNode({
       media.removeEventListener('pause', stopRedraw);
       media.removeEventListener('ended', stopRedraw);
     };
-  }, [media, redrawContinuously]);
+  }, [broken, media, redrawContinuously]);
 
-  return <KonvaImage {...commonProps} image={media} ref={setImageRef} />;
+  // Without an image Konva draws nothing but keeps the node's size, so the element can
+  // still be selected, moved or deleted.
+  return <KonvaImage {...commonProps} image={broken ? undefined : media} ref={setImageRef} />;
 }
