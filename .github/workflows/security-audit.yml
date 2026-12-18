@@ -25,6 +25,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # Partial, sparse clone: skip the ~500 MB of binaries this job never reads.
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/artifacts/
+            !/tests/e2e/fixtures/
+            !/apps/landing/public/**/*.mp4
+            !/apps/landing/public/**/*.gif
+            !/apps/landing/public/**/*.webp
+            !/apps/landing/public/**/*.png
 
       - name: Setup Node
         uses: actions/setup-node@v5
