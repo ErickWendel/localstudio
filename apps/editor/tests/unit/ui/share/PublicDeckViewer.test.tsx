@@ -925,8 +925,14 @@ describe('PublicDeckViewer', () => {
     );
 
     expect(await screen.findByText('1 / 2')).toBeInTheDocument();
+    // The keyboard listener is re-bound in an effect once the deck is ready; wait until the
+    // first slide has settled so the key press is not dropped by a stale listener.
+    const slideCanvas = screen.getByLabelText('Slide canvas');
+    await waitFor(() => {
+      expect(slideCanvas).toHaveAttribute('data-animation-preview-phase', 'complete');
+    });
     fireEvent.keyDown(window, { key: 'ArrowRight' });
-    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+    expect(await screen.findByText('2 / 2')).toBeInTheDocument();
 
     const presentedVideo = screen.getByLabelText<HTMLVideoElement>('Autoplay video');
     await waitFor(() => {
