@@ -35,6 +35,12 @@ on:
       - '!**/*.md'
   workflow_dispatch:
 
+# The vlt install script installs this version (it reads vlt_install). Pinned so
+# CI only moves to a new vlt on purpose; 1.10.1 makes security queries with
+# --expect-results deterministic (vltpkg/vltpkg#2350).
+env:
+  vlt_install: 1.10.1
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -66,7 +72,7 @@ jobs:
             node_modules
             apps/*/node_modules
             packages/*/node_modules
-          key: vlt-dependencies-${{ runner.os }}-node26-${{ hashFiles('vlt-lock.json') }}
+          key: vlt-dependencies-${{ runner.os }}-node26-vlt${{ env.vlt_install }}-${{ hashFiles('vlt-lock.json') }}
 
       - name: Install dependencies
         if: steps.dependency-cache.outputs.cache-hit != 'true'
@@ -109,7 +115,7 @@ jobs:
             node_modules
             apps/*/node_modules
             packages/*/node_modules
-          key: vlt-dependencies-${{ runner.os }}-node26-${{ hashFiles('vlt-lock.json') }}
+          key: vlt-dependencies-${{ runner.os }}-node26-vlt${{ env.vlt_install }}-${{ hashFiles('vlt-lock.json') }}
 
       - name: Install dependencies on cache miss
         if: steps.dependency-cache.outputs.cache-hit != 'true'
@@ -161,7 +167,7 @@ jobs:
             node_modules
             apps/*/node_modules
             packages/*/node_modules
-          key: vlt-dependencies-${{ runner.os }}-node26-${{ hashFiles('vlt-lock.json') }}
+          key: vlt-dependencies-${{ runner.os }}-node26-vlt${{ env.vlt_install }}-${{ hashFiles('vlt-lock.json') }}
 
       - name: Install dependencies on cache miss
         if: steps.dependency-cache.outputs.cache-hit != 'true'
@@ -221,7 +227,7 @@ jobs:
             node_modules
             apps/*/node_modules
             packages/*/node_modules
-          key: vlt-dependencies-${{ runner.os }}-node26-${{ hashFiles('vlt-lock.json') }}
+          key: vlt-dependencies-${{ runner.os }}-node26-vlt${{ env.vlt_install }}-${{ hashFiles('vlt-lock.json') }}
 
       - name: Install dependencies on cache miss
         if: steps.dependency-cache.outputs.cache-hit != 'true'
@@ -357,7 +363,7 @@ jobs:
             node_modules
             apps/*/node_modules
             packages/*/node_modules
-          key: vlt-dependencies-${{ runner.os }}-node26-${{ hashFiles('vlt-lock.json') }}
+          key: vlt-dependencies-${{ runner.os }}-node26-vlt${{ env.vlt_install }}-${{ hashFiles('vlt-lock.json') }}
 
       - name: Install dependencies on cache miss
         if: steps.dependency-cache.outputs.cache-hit != 'true'
@@ -445,7 +451,7 @@ jobs:
             node_modules
             apps/*/node_modules
             packages/*/node_modules
-          key: vlt-dependencies-${{ runner.os }}-node26-${{ hashFiles('vlt-lock.json') }}
+          key: vlt-dependencies-${{ runner.os }}-node26-vlt${{ env.vlt_install }}-${{ hashFiles('vlt-lock.json') }}
 
       - name: Install dependencies on cache miss
         if: steps.dependency-cache.outputs.cache-hit != 'true'
@@ -527,7 +533,7 @@ jobs:
             node_modules
             apps/*/node_modules
             packages/*/node_modules
-          key: vlt-dependencies-${{ runner.os }}-node26-${{ hashFiles('vlt-lock.json') }}
+          key: vlt-dependencies-${{ runner.os }}-node26-vlt${{ env.vlt_install }}-${{ hashFiles('vlt-lock.json') }}
 
       - name: Install dependencies on cache miss
         if: steps.dependency-cache.outputs.cache-hit != 'true'
@@ -539,6 +545,7 @@ jobs:
           # --view=human is required: the action counts output lines, and the
           # default (json) view prints "[]" for zero matches.
           queries: |
+            :malware --view=human --expect-results=0
             :confused --view=human --expect-results=0
             :severity(critical) --view=human --expect-results=0
             :severity(high) --view=human --expect-results=0
@@ -549,22 +556,10 @@ jobs:
         with:
           show-results: always
           queries: |
+            :malware --view=human
             :confused --view=human
             :severity(critical) --view=human
             :severity(high) --view=human
-
-      # TODO: make :malware blocking again once vlt's results are stable for an
-      # unchanged lockfile: https://github.com/vltpkg/vltpkg/issues/2350
-      - name: Report malware flags (non-blocking)
-        if: ${{ !cancelled() }}
-        run: |
-          count="$(vlt query ':malware' --view=json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).length))')"
-          if [ "$count" = "0" ]; then
-            echo "No packages flagged as malware."
-            exit 0
-          fi
-          vlt query ':malware' --view=human
-          echo "::warning title=Malware flags::$count package(s) flagged by vlt :malware. Not blocking while vltpkg/vltpkg#2350 is open; review the packages above."
 
       - name: Detect dependency changes
         id: dependency-changes
@@ -639,7 +634,7 @@ jobs:
             node_modules
             apps/*/node_modules
             packages/*/node_modules
-          key: vlt-dependencies-${{ runner.os }}-node26-${{ hashFiles('vlt-lock.json') }}
+          key: vlt-dependencies-${{ runner.os }}-node26-vlt${{ env.vlt_install }}-${{ hashFiles('vlt-lock.json') }}
 
       - name: Install dependencies on cache miss
         if: steps.dependency-cache.outputs.cache-hit != 'true'
