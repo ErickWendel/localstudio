@@ -322,19 +322,21 @@ describe('EditorShell export and share workflows', () => {
     let resolvePowerPointExport: ((value: PresentationExportResult) => void) | undefined;
     let reportPowerPointProgress: ((progress: PresentationExportProgress) => void) | undefined;
     services.presentationExportService = {
-      exportPowerPoint: vi.fn<PresentationExportService['exportPowerPoint']>((_project, options) => {
-        reportPowerPointProgress = options?.onProgress;
-        options?.onProgress?.({
-          current: 2,
-          detail: 'Hero slide',
-          label: 'Building slide 2 of 4',
-          stage: 'building-slides',
-          total: 4,
-        });
-        return new Promise<PresentationExportResult>((resolve) => {
-          resolvePowerPointExport = resolve;
-        });
-      }),
+      exportPowerPoint: vi.fn<PresentationExportService['exportPowerPoint']>(
+        (_project, options) => {
+          reportPowerPointProgress = options?.onProgress;
+          options?.onProgress?.({
+            current: 2,
+            detail: 'Hero slide',
+            label: 'Building slide 2 of 4',
+            stage: 'building-slides',
+            total: 4,
+          });
+          return new Promise<PresentationExportResult>((resolve) => {
+            resolvePowerPointExport = resolve;
+          });
+        },
+      ),
     } satisfies PresentationExportService;
 
     render(<EditorShell services={services} />);
@@ -460,6 +462,41 @@ describe('EditorShell export and share workflows', () => {
     expect(shareService.updateShare).toHaveBeenCalledTimes(1);
   });
 
+  it('republishes a copied share once after an edit, then stops', async () => {
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: vi.fn().mockReturnValue(true),
+    });
+    const services = createAppServices();
+    const shareService = new RecordingShareService();
+    services.mirrorService = new RecordingMirrorService();
+    services.shareService = shareService;
+    services.projectRepository = new LoadingProjectRepository(sampleProject.createSampleProject());
+    services.persistenceAvailable = true;
+    services.skipStoredProjectLoad = false;
+
+    render(<EditorShell services={services} />);
+    await waitForShareButtonReady();
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    await waitFor(() => expect(screen.getByText('Copied')).toBeInTheDocument(), { timeout: 3_000 });
+    const publishesBeforeEdit = shareService.updateShare.mock.calls.length;
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^Add page after / })[0]!);
+
+    await waitFor(
+      () => expect(shareService.updateShare.mock.calls.length).toBeGreaterThan(publishesBeforeEdit),
+      {
+        timeout: 3_000,
+      },
+    );
+    await waitFor(() => expect(screen.getByText('Copied')).toBeInTheDocument(), { timeout: 3_000 });
+    const publishesAfterSettling = shareService.updateShare.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(shareService.updateShare.mock.calls.length).toBe(publishesAfterSettling);
+    expect(publishesAfterSettling - publishesBeforeEdit).toBeLessThanOrEqual(2);
+  });
+
   it('publishes only the selected presenter recording from the share panel', async () => {
     const user = userEvent.setup();
     const writeText = vi.fn();
@@ -540,13 +577,14 @@ describe('EditorShell export and share workflows', () => {
 
     await waitFor(() => {
       expect(
-        shareService.updateShare.mock.calls.some(([, sharedProject]) =>
-          Object.keys(sharedProject.recordings ?? {}).join(',') === 'recording-old',
+        shareService.updateShare.mock.calls.some(
+          ([, sharedProject]) =>
+            Object.keys(sharedProject.recordings ?? {}).join(',') === 'recording-old',
         ),
       ).toBe(true);
     });
-    const sharedProject = shareService.updateShare.mock.calls.find(([, candidate]) =>
-      Object.keys(candidate.recordings ?? {}).join(',') === 'recording-old',
+    const sharedProject = shareService.updateShare.mock.calls.find(
+      ([, candidate]) => Object.keys(candidate.recordings ?? {}).join(',') === 'recording-old',
     )?.[1];
     expect(Object.keys(sharedProject?.recordings ?? {})).toEqual(['recording-old']);
     expect(sharedProject?.recordings?.['recording-old']?.segments[0]?.text).toBe('Old transcript');

@@ -78,6 +78,7 @@ import { editorShortcutActions } from './editor-shortcut-actions';
 import { PresentationSlideNavigator } from './PresentationSlideNavigator';
 import { SpeakerNotesEditor } from './SpeakerNotesEditor';
 import { createProjectForSelectedShareRecording } from './createProjectForSelectedShareRecording';
+import { getShareRepublishAction, type PublishedShareSelection } from './getShareRepublishAction';
 
 interface EditorShellProps {
   services: AppServices;
@@ -213,14 +214,7 @@ function EditorDesktopShell({ services }: EditorShellProps) {
   const pendingPresenterRecordingsRef = useRef(
     new Map<string, { chunks: Blob[]; recording: TranscriptRecording }>(),
   );
-  const lastPublishedShareSelectionRef = useRef<
-    | {
-        projectSignature: string;
-        selectedRecordingId?: string | undefined;
-        shareId: string;
-      }
-    | undefined
-  >(undefined);
+  const lastPublishedShareSelectionRef = useRef<PublishedShareSelection | undefined>(undefined);
   const sharePublishPromiseRef = useRef<
     | {
         promise: Promise<ShareMetadata>;
@@ -420,23 +414,6 @@ function EditorDesktopShell({ services }: EditorShellProps) {
     }
     return undefined;
   }
-
-  const hasPublishedCurrentProjectShare = useCallback(
-    (
-      share: ShareMetadata | undefined,
-      selectedRecordingId: string | undefined,
-      project: ProjectDocument,
-    ) => {
-      if (!share || (share.status !== 'published' && share.status !== 'copied')) return false;
-      const lastPublishedShareSelection = lastPublishedShareSelectionRef.current;
-      return (
-        lastPublishedShareSelection?.shareId === share.shareId &&
-        lastPublishedShareSelection.selectedRecordingId === selectedRecordingId &&
-        lastPublishedShareSelection.projectSignature === getProjectPublishSignature(project)
-      );
-    },
-    [],
-  );
 
   function exportCurrentPageAsPng() {
     const dataUrl = stageRef.current?.toDataURL({ mimeType: 'image/png', pixelRatio: 2 });
@@ -669,9 +646,7 @@ function EditorDesktopShell({ services }: EditorShellProps) {
         });
       }
       setImageExportRender(undefined);
-      const { pdfExportService } = await import(
-        '../../../services/exporting/pdfExportService'
-      );
+      const { pdfExportService } = await import('../../../services/exporting/pdfExportService');
       services.exportService.downloadBlob(
         await pdfExportService.createBlob(pages, {
           onProgress: (current, total) =>
@@ -807,55 +782,58 @@ function EditorDesktopShell({ services }: EditorShellProps) {
     setPresenterSessionId(undefined);
   }, [vm]);
 
-  const openPresenterView = useCallback((options?: { audienceMode?: 'fullscreen' | 'window' }) => {
-    if (presenterSessionId) return;
-    const pageId = vm.activePageId;
-    if (!pageId) return;
-    const service = getPresenterSessionService();
-    const result = service.openPresenterWindow();
-    if (result.status === 'blocked') {
-      setPresenterViewError('Allow popups to open presenter view.');
-      return;
-    }
-    setPresenterViewError(undefined);
-    setPresenterRemoteUnavailable(false);
-    setRemotePresenterActive(true);
-    setPresenterSessionId(result.sessionId);
-    services.analyticsService.capture(postHogEvents.presenterViewOpened, {
-      project_name: vm.project.name,
-      page_count: vm.project.pages.length,
-    });
-    void service
-      .openRemoteControlSession({
-        presenterLabel: navigator.platform || 'Presenter device',
-        ttlMs: 16 * 60 * 60 * 1000,
-      })
-      .then((remoteSession) => {
-        setPresenterRemoteSession(remoteSession);
-        services.analyticsService.capture(postHogEvents.presenterRemoteOpened, {
-          pageCount: vm.project.pages.length,
+  const openPresenterView = useCallback(
+    (options?: { audienceMode?: 'fullscreen' | 'window' }) => {
+      if (presenterSessionId) return;
+      const pageId = vm.activePageId;
+      if (!pageId) return;
+      const service = getPresenterSessionService();
+      const result = service.openPresenterWindow();
+      if (result.status === 'blocked') {
+        setPresenterViewError('Allow popups to open presenter view.');
+        return;
+      }
+      setPresenterViewError(undefined);
+      setPresenterRemoteUnavailable(false);
+      setRemotePresenterActive(true);
+      setPresenterSessionId(result.sessionId);
+      services.analyticsService.capture(postHogEvents.presenterViewOpened, {
+        project_name: vm.project.name,
+        page_count: vm.project.pages.length,
+      });
+      void service
+        .openRemoteControlSession({
+          presenterLabel: navigator.platform || 'Presenter device',
+          ttlMs: 16 * 60 * 60 * 1000,
+        })
+        .then((remoteSession) => {
+          setPresenterRemoteSession(remoteSession);
+          services.analyticsService.capture(postHogEvents.presenterRemoteOpened, {
+            pageCount: vm.project.pages.length,
+          });
+          service.publishState(
+            createPresenterStatePayload({ activePageId: pageId, presenterMode: 'presenting' }),
+          );
+        })
+        .catch(() => {
+          setPresenterRemoteUnavailable(true);
+          setPresenterRemotePanelOpen(false);
+          setPresenterViewError(
+            'Remote control is unavailable on this host. Presenter view is still active.',
+          );
         });
+      presenterFullscreenEnteredRef.current = false;
+      setAudiencePromptMode(options?.audienceMode ?? 'fullscreen');
+      setAudienceFullscreenPromptOpen(true);
+      vm.playPresentationPreview(pageId);
+      window.setTimeout(() => {
         service.publishState(
           createPresenterStatePayload({ activePageId: pageId, presenterMode: 'presenting' }),
         );
-      })
-      .catch(() => {
-        setPresenterRemoteUnavailable(true);
-        setPresenterRemotePanelOpen(false);
-        setPresenterViewError(
-          'Remote control is unavailable on this host. Presenter view is still active.',
-        );
-      });
-    presenterFullscreenEnteredRef.current = false;
-    setAudiencePromptMode(options?.audienceMode ?? 'fullscreen');
-    setAudienceFullscreenPromptOpen(true);
-    vm.playPresentationPreview(pageId);
-    window.setTimeout(() => {
-      service.publishState(
-        createPresenterStatePayload({ activePageId: pageId, presenterMode: 'presenting' }),
-      );
-    }, 0);
-  }, [createPresenterStatePayload, presenterSessionId, services.analyticsService, vm]);
+      }, 0);
+    },
+    [createPresenterStatePayload, presenterSessionId, services.analyticsService, vm],
+  );
 
   function enterAudienceFullscreen() {
     setAudienceFullscreenPromptOpen(false);
@@ -1417,10 +1395,7 @@ function EditorDesktopShell({ services }: EditorShellProps) {
   useEffect(() => {
     if (!presenterRemoteSession && !presenterSessionId) return undefined;
     return getPresenterSessionService().subscribeToCommands((message) => {
-      const savePresenterRecording = (
-        recording: TranscriptRecording,
-        audioBlob?: Blob,
-      ) => {
+      const savePresenterRecording = (recording: TranscriptRecording, audioBlob?: Blob) => {
         const editorOwnedRecording = audioBlob
           ? {
               ...recording,
@@ -1831,25 +1806,32 @@ function EditorDesktopShell({ services }: EditorShellProps) {
 
   useEffect(() => {
     if (!shareMetadata?.shareId) return undefined;
-    if (!mirrorHasCurrentProject) {
-      const nextStatus = vm.mirrorState.status === 'failed' ? 'sync-failed' : 'syncing';
-      if (shareMetadata.status === nextStatus) return undefined;
+    const action = getShareRepublishAction({
+      share: shareMetadata,
+      lastPublished: lastPublishedShareSelectionRef.current,
+      mirrorHasCurrentProject,
+      mirrorFailed: vm.mirrorState.status === 'failed',
+      projectSignature: getProjectPublishSignature(vm.project),
+      publishInFlight: Boolean(sharePublishPromiseRef.current),
+      selectedRecordingId: latestShareRecordingId,
+    });
+    if (action.type === 'mark') {
       const timeoutId = window.setTimeout(() => {
-        setShareMetadata((current) => (current ? { ...current, status: nextStatus } : current));
+        setShareMetadata((current) => (current ? { ...current, status: action.status } : current));
       }, 0);
       return () => {
         window.clearTimeout(timeoutId);
       };
     }
-    if (
-      hasPublishedCurrentProjectShare(shareMetadata, latestShareRecordingId, vm.project)
-    ) {
-      return undefined;
+    if (action.type === 'restore-published') {
+      setShareMetadata((current) =>
+        current?.status === 'syncing' ? { ...current, status: 'published' } : current,
+      );
+    } else if (action.type === 'publish') {
+      void publishCurrentProjectShare(latestShareRecordingId).catch(() => undefined);
     }
-    void publishCurrentProjectShare(latestShareRecordingId).catch(() => undefined);
     return undefined;
   }, [
-    hasPublishedCurrentProjectShare,
     latestShareRecordingId,
     mirrorHasCurrentProject,
     publishCurrentProjectShare,
@@ -1969,7 +1951,9 @@ function EditorDesktopShell({ services }: EditorShellProps) {
             selection={vm.selection}
             slideFrameRef={slideFrameRef}
             stageRef={stageRef}
-            presentationMode={browserPresentationActive || vm.animationPreview?.mode === 'presenter'}
+            presentationMode={
+              browserPresentationActive || vm.animationPreview?.mode === 'presenter'
+            }
             readOnly={isHistoryReadOnly}
             zoomPercent={vm.zoomPercent}
             backgroundSelectionMode={vm.backgroundSelectionMode}
@@ -2079,9 +2063,7 @@ function EditorDesktopShell({ services }: EditorShellProps) {
                     void vm.translateSelectedText();
                   }
             }
-            onTextEditSelectionChange={
-              isHistoryReadOnly ? undefined : vm.updateTextEditSelection
-            }
+            onTextEditSelectionChange={isHistoryReadOnly ? undefined : vm.updateTextEditSelection}
             onUpdateImageCrop={isHistoryReadOnly ? undefined : vm.updateImageCrop}
             onUpdateElementFrame={isHistoryReadOnly ? undefined : vm.updateElementFrame}
             onUpdateElementFrames={isHistoryReadOnly ? undefined : vm.updateElementFrames}
@@ -2094,7 +2076,9 @@ function EditorDesktopShell({ services }: EditorShellProps) {
             onDeletePage={isHistoryReadOnly ? undefined : vm.deletePage}
             onDuplicatePage={isHistoryReadOnly ? undefined : vm.duplicatePage}
             canCopyPages={vm.hasPersistedLocalProject}
-            onCopyPage={isHistoryReadOnly ? undefined : (pageId) => void copyPageToClipboard(pageId)}
+            onCopyPage={
+              isHistoryReadOnly ? undefined : (pageId) => void copyPageToClipboard(pageId)
+            }
             onSaveLocalProject={
               isHistoryReadOnly || !services.persistenceAvailable || vm.hasPersistedLocalProject
                 ? undefined
@@ -2204,7 +2188,9 @@ function EditorDesktopShell({ services }: EditorShellProps) {
             onDeletePage={isHistoryReadOnly ? undefined : vm.deletePage}
             onDuplicatePage={isHistoryReadOnly ? undefined : vm.duplicatePage}
             canCopyPages={vm.hasPersistedLocalProject}
-            onCopyPage={isHistoryReadOnly ? undefined : (pageId) => void copyPageToClipboard(pageId)}
+            onCopyPage={
+              isHistoryReadOnly ? undefined : (pageId) => void copyPageToClipboard(pageId)
+            }
             onSaveLocalProject={
               isHistoryReadOnly || !services.persistenceAvailable || vm.hasPersistedLocalProject
                 ? undefined
