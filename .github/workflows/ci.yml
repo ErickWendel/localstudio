@@ -407,7 +407,7 @@ jobs:
           path: ${{ matrix.raw_path }}
           if-no-files-found: ignore
 
-      - name: Upload Playwright failure screenshots, videos and error context
+      - name: Upload Playwright failure screenshots, videos, traces and error context
         if: failure()
         uses: actions/upload-artifact@v5
         with:
@@ -415,6 +415,7 @@ jobs:
           path: |
             test-results/**/*.png
             test-results/**/*.webm
+            test-results/**/trace.zip
             test-results/**/error-context.md
           if-no-files-found: ignore
           retention-days: 7
