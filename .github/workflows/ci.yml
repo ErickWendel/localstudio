@@ -407,8 +407,10 @@ jobs:
           path: ${{ matrix.raw_path }}
           if-no-files-found: ignore
 
+      # Also runs on success: a test that passed on retry (flaky) still leaves its
+      # failed attempts' artifacts in test-results.
       - name: Upload Playwright failure screenshots, videos, traces and error context
-        if: failure()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v5
         with:
           name: playwright-failures-${{ matrix.report }}
