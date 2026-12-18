@@ -47,6 +47,10 @@ test('copies a slide with oversized media and pastes it in another tab', async (
   ).toHaveCount(0);
 
   const otherPage = await context.newPage();
+  // A page opened with newPage() is not the foreground tab, and Chromium can throttle it
+  // (no animation frames, clamped timers). On CI runners it never painted and the paste
+  // flow stalled, so make it the active tab before driving it.
+  await otherPage.bringToFront();
   await installFakeOpfs(otherPage, { directoryPicker: true });
   const otherEditor = new EditorAppPage(otherPage, getServer().baseURL);
   await otherEditor.gotoNewProject();
